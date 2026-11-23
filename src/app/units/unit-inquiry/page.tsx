@@ -369,8 +369,10 @@ function UnitInquiry() {
                 registryError={registry.error?.status ?? null}
                 canView={can(STORY_PERMISSIONS.registryView)}
                 canEdit={can(MASTER_PERMISSIONS.manage)}
-                canCorrectNumber={s.canCorrectNumber}
-                correctNumberBlock={s.correctNumberBlock}
+                /* An API older than the field sends nothing: leave Correct on
+                   and let POST /renumber be the judge, as it was before. */
+                canCorrectNumber={s.canCorrectNumber !== false}
+                correctNumberBlock={s.correctNumberBlock ?? null}
                 onSaved={registry.reload}
                 onRenumberBlocked={story.reload}
                 onRenumbered={lookUp}
