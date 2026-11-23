@@ -10678,6 +10678,27 @@ th.gecko-cell-tight {
 .gecko-cm-locked .gecko-input { flex: 1 1 auto; min-width: 0; }
 .gecko-cm-locked .gecko-btn { flex: 0 0 auto; }
 
+/* Why the number cannot be corrected right now (the API's sentence), shown
+   in place of the help text under a dead Correct button. */
+.gecko-cm-blocked {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 2px;
+  padding: 6px 10px;
+  border: 1px solid var(--gecko-error-200);
+  border-radius: var(--gecko-radius-md);
+  background: var(--gecko-error-50);
+  color: var(--gecko-error-700);
+  font-weight: var(--gecko-font-weight-medium);
+}
+.gecko-cm-blocked > svg { flex: 0 0 auto; margin-top: 2px; }
+[data-theme="dark"] .gecko-cm-blocked {
+  border-color: rgba(239,68,68,0.35);
+  background: rgba(239,68,68,0.12);
+  color: var(--gecko-error-300);
+}
+
 .gecko-cm-save {
   display: flex;
   align-items: center;

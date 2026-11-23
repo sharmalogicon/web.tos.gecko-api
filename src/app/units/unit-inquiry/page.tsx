@@ -369,7 +369,10 @@ function UnitInquiry() {
                 registryError={registry.error?.status ?? null}
                 canView={can(STORY_PERMISSIONS.registryView)}
                 canEdit={can(MASTER_PERMISSIONS.manage)}
+                canCorrectNumber={s.canCorrectNumber}
+                correctNumberBlock={s.correctNumberBlock}
                 onSaved={registry.reload}
+                onRenumberBlocked={story.reload}
                 onRenumbered={lookUp}
               />
             )}

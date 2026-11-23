@@ -98,6 +98,22 @@ export interface ContainerStory {
   current: StoryVisit | null;
   visits: StoryVisit[];
   bookings: StoryBooking[];
+  /**
+   * Whether the number may be corrected right now. The API decides — a box not
+   * in the yard, or one a pick-up is already collecting, cannot be renumbered —
+   * and `correctNumberBlock` says why in a sentence the clerk can read.
+   */
+  canCorrectNumber: boolean;
+  correctNumberBlock: CorrectNumberBlock | null;
+}
+
+/** The codes POST /renumber answers 409 with when the box cannot be renumbered now. */
+export type CorrectNumberBlockCode = 'NOT_IN_YARD' | 'PICKUP_IN_PROGRESS';
+export const CORRECT_NUMBER_BLOCK_CODES: readonly string[] = ['NOT_IN_YARD', 'PICKUP_IN_PROGRESS'];
+
+export interface CorrectNumberBlock {
+  code: CorrectNumberBlockCode;
+  message: string;
 }
 
 /** The registry row (Gecko.MasterData ContainerResponse). */

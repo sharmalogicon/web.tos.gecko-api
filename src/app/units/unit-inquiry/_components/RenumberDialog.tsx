@@ -6,7 +6,7 @@ import { Field } from '@/components/ui/FormGrid';
 import { ApiError } from '@/lib/api/problem';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
 import { formatContainerNo } from '@/lib/api/tos';
-import { isWellFormedContainerNo, normaliseContainerNo } from '@/lib/api/container-story';
+import { CORRECT_NUMBER_BLOCK_CODES, isWellFormedContainerNo, normaliseContainerNo } from '@/lib/api/container-story';
 import { renumberContainer, type RenumberResult } from '@/lib/api/container-master';
 
 /**
@@ -24,10 +24,16 @@ import { renumberContainer, type RenumberResult } from '@/lib/api/container-mast
  * On success the OLD number 404s, so the caller navigates to the new one.
  */
 
-export function RenumberDialog({ containerNo, rowVersion, onClose, onDone }: {
+export function RenumberDialog({ containerNo, rowVersion, onClose, onBlocked, onDone }: {
   containerNo: string;
   rowVersion: string;
   onClose: () => void;
+  /**
+   * The API refused because of where the box is (NOT_IN_YARD,
+   * PICKUP_IN_PROGRESS), not because of what was typed: the caller re-reads the
+   * story so the Correct button behind this dialog goes dead with its reason.
+   */
+  onBlocked: () => void;
   onDone: (result: RenumberResult) => void;
 }) {
   const [next, setNext] = useState('');
@@ -35,10 +41,13 @@ export function RenumberDialog({ containerNo, rowVersion, onClose, onDone }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
 
+  /* A refusal about the box itself: retyping will not help, so Renumber stays off. */
+  const blocked = error?.status === 409 && CORRECT_NUMBER_BLOCK_CODES.includes(error.code ?? '');
+
   const cleaned = normaliseContainerNo(next);
   const sameAsNow = cleaned === containerNo;
   const shaped = cleaned.length === 0 || isWellFormedContainerNo(cleaned);
-  const ready = cleaned.length > 0 && !sameAsNow && shaped && reason.trim().length >= 3;
+  const ready = cleaned.length > 0 && !sameAsNow && shaped && reason.trim().length >= 3 && !blocked;
 
   const go = async () => {
     setBusy(true);
@@ -46,8 +55,10 @@ export function RenumberDialog({ containerNo, rowVersion, onClose, onDone }: {
     try {
       onDone(await renumberContainer(containerNo, { newContainerNo: cleaned, reason: reason.trim(), rowVersion }));
     } catch (e) {
-      setError(e instanceof ApiError ? e : new ApiError(0, 'Could not reach the Gecko API.'));
+      const err = e instanceof ApiError ? e : new ApiError(0, 'Could not reach the Gecko API.');
+      setError(err);
       setBusy(false);
+      if (err.status === 409 && CORRECT_NUMBER_BLOCK_CODES.includes(err.code ?? '')) onBlocked();
     }
   };
 
@@ -91,10 +102,12 @@ export function RenumberDialog({ containerNo, rowVersion, onClose, onDone }: {
         {error && !error.forField('newContainerNo') && !error.forField('reason') && (
           <ErrorBanner
             error={error}
-            detail={error.status === 409 && !error.explanation
+            detail={error.status === 409 && !blocked && !error.explanation
               ? 'That number is already registered or already in use — in the yard, on a booking, or held.'
               : undefined}
-            note={error.status === 409 ? 'If someone else saved this box meanwhile, close and re-open this page.' : undefined}
+            note={error.status === 409 && !blocked
+              ? 'If someone else saved this box meanwhile, close and re-open this page.'
+              : undefined}
           />
         )}
 

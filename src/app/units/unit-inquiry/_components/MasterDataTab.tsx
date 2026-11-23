@@ -16,6 +16,7 @@ import { RenumberDialog, renumberSummary } from './RenumberDialog';
 import { formatContainerNo } from '@/lib/api/tos';
 import { formatDateTime } from '@/lib/format';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
+import { type CorrectNumberBlock } from '@/lib/api/container-story';
 
 /**
  * CONTAINER MASTER — the registry row a clerk edits (Vector's "Container
@@ -37,13 +38,21 @@ import { ErrorBanner } from '@/components/ui/ErrorBanner';
  * the YardStatePanel, directly below this on the tab.
  */
 
-export function MasterDataTab({ containerNo, registry, registryError, canView, canEdit, onSaved, onRenumbered }: {
+export function MasterDataTab({
+  containerNo, registry, registryError, canView, canEdit, canCorrectNumber, correctNumberBlock,
+  onSaved, onRenumberBlocked, onRenumbered,
+}: {
   containerNo: string;
   registry: RegistryRow | null;
   registryError: number | null;
   canView: boolean;
   canEdit: boolean;
+  /** From the story: the API's word on whether the number may be corrected now. */
+  canCorrectNumber: boolean;
+  correctNumberBlock: CorrectNumberBlock | null;
   onSaved: () => void;
+  /** The renumber was refused because of where the box is: re-read the story. */
+  onRenumberBlocked: () => void;
   /** The number changed: the page follows it, because the old one now 404s. */
   onRenumbered: (newContainerNo: string) => void;
 }) {
@@ -66,12 +75,21 @@ export function MasterDataTab({ containerNo, registry, registryError, canView, c
   if (!registry) {
     return <div className="gecko-cell-meta">{registryError ? 'The registry could not be read.' : 'Reading the registry…'}</div>;
   }
-  return <MasterForm_ registry={registry} canEdit={canEdit} onSaved={onSaved} onRenumbered={onRenumbered} />;
+  return (
+    <MasterForm_ registry={registry} canEdit={canEdit}
+      canCorrectNumber={canCorrectNumber} correctNumberBlock={correctNumberBlock}
+      onSaved={onSaved} onRenumberBlocked={onRenumberBlocked} onRenumbered={onRenumbered} />
+  );
 }
 
-function MasterForm_({ registry, canEdit, onSaved, onRenumbered }: {
+function MasterForm_({
+  registry, canEdit, canCorrectNumber, correctNumberBlock, onSaved, onRenumberBlocked, onRenumbered,
+}: {
   registry: RegistryRow; canEdit: boolean;
+  canCorrectNumber: boolean;
+  correctNumberBlock: CorrectNumberBlock | null;
   onSaved: () => void;
+  onRenumberBlocked: () => void;
   onRenumbered: (newContainerNo: string) => void;
 }) {
   const { toast } = useToast();
@@ -137,12 +155,25 @@ function MasterForm_({ registry, canEdit, onSaved, onRenumbered }: {
         </div>
 
         <FormGrid columns={3}>
+          {/* The API decides whether the number may be corrected now; when it
+              may not, its sentence replaces the help text so the clerk knows why
+              the button is dead. */}
           <Field label="Container no"
-            helper="Not an ordinary field: correcting it moves the box\u2019s whole history with it.">
+            helper={!canCorrectNumber && correctNumberBlock
+              ? (
+                <span className="gecko-cm-blocked" role="status">
+                  <Icon name="lock" size={13} />
+                  <span>{correctNumberBlock.message}</span>
+                </span>
+              )
+              :"Not an ordinary field: correcting it moves the box's whole history with it."}>
             <div className="gecko-cm-locked">
               <input className="gecko-input gecko-mono" value={formatContainerNo(registry.containerNo)} readOnly disabled />
-              <button type="button" className="gecko-btn gecko-btn-outline gecko-btn-sm" disabled={!canEdit || saving}
-                title={canEdit ? 'Correct a mis-keyed number' : 'Needs mdm.equipment.manage'}
+              <button type="button" className="gecko-btn gecko-btn-outline gecko-btn-sm"
+                disabled={!canEdit || !canCorrectNumber || saving}
+                title={!canEdit ? 'Needs mdm.equipment.manage'
+                  : !canCorrectNumber ? (correctNumberBlock?.message ?? 'The number cannot be corrected now')
+                  : 'Correct a mis-keyed number'}
                 onClick={() => setRenumbering(true)}>
                 <Icon name="edit" size={13} /> Correct
               </button>
@@ -305,6 +336,7 @@ function MasterForm_({ registry, canEdit, onSaved, onRenumbered }: {
           containerNo={registry.containerNo}
           rowVersion={registry.rowVersion}
           onClose={() => setRenumbering(false)}
+          onBlocked={onRenumberBlocked}
           onDone={result => {
             setRenumbering(false);
             toast({
