@@ -331,12 +331,12 @@ function SkipPowerSection({ visitId, skipPowerCharge, onChanged }: {
       )}
 
       <FormGrid columns={2}>
-        <Field label="Skip Elec Charges" error={error?.forField('skip')}
+        <Field label="Elec charges" error={error?.forField('skip')}
           helper="Reefer power for this box will not be charged at gate-out.">
           <label className="gecko-walkin-surveyed">
             <input type="checkbox" className="gecko-checkbox" checked={want} disabled={saving}
               onChange={e => setWant(e.target.checked)} />
-            <span>ไม่คิดค่าไฟ</span>
+            <span>Skip Elec Charges</span>
           </label>
         </Field>
 

@@ -417,7 +417,8 @@ function UnitInquiry() {
                 canManage={canAt(MASTER_PERMISSIONS.yardManage, current?.branchId)}
                 onChanged={() => { story.reload(); activeHolds.reload(); setAuditKey(k => k + 1); }}
                 skipPowerCharge={skipPowerCharge}
-                canSkipPower={canAt(MASTER_PERMISSIONS.skipPowerCharge, current?.branchId)}
+                /* Reefer boxes only (owner 2026-12-04): a dry box has no power to skip. */
+                canSkipPower={isReeferBox && canAt(MASTER_PERMISSIONS.skipPowerCharge, current?.branchId)}
                 onSkipChanged={() => { inquiry.reload(); story.reload(); setAuditKey(k => k + 1); }}
               />
             )}

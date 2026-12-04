@@ -44,7 +44,7 @@ import {
  */
 
 interface PartyRow { partyCode: string; nameEn: string }
-interface EquipmentTypeRow { equipmentTypeId: string; typeCode: string; descriptionEn: string; isActive: boolean }
+interface EquipmentTypeRow { equipmentTypeId: string; typeCode: string; descriptionEn: string; isActive: boolean; isReefer: boolean }
 
 export function MoveCard({
   move, index, open, branchId, takenBoxes, takenSlots, onToggle, onChange, onRemove, onLook, onRecord,
@@ -126,6 +126,19 @@ export function MoveCard({
   const equipmentDenied = equipmentError?.status === 403;
 
   const drop = move.trip === 'DROP_OFF_CONT';
+  /**
+   * SKIP ELEC CHARGES IS FOR A REEFER ONLY (owner 2026-12-04). The box's type
+   * — the booking's, else the one keyed — is looked up in the type master's
+   * reefer flag. Until the type is known (or if the list cannot be read) the
+   * tick is not offered: a dry box has no power to skip.
+   */
+  const boxTypeCode = move.known?.booking?.equipmentTypeCode ?? move.equipmentTypeCode;
+  const reeferBox = !!boxTypeCode && equipmentTypes.some(t => t.typeCode === boxTypeCode && t.isReefer);
+  /* The type changed to a dry box after the tick was set: a hidden tick must
+     not still be sent. */
+  React.useEffect(() => {
+    if (!reeferBox && move.skipPowerCharge && !move.result) onChange({ skipPowerCharge: false });
+  }, [reeferBox, move.skipPowerCharge, move.result, onChange]);
   /**
    * WHAT THE SERVER SAID AS IT ACCEPTED THE ROW — NO_SEAL and its kind.
    *
@@ -705,26 +718,39 @@ export function MoveCard({
               "were any damages listed". */}
           {drop && !done && (
             <Section title="Survey" wide>
-              <label className="gecko-walkin-surveyed">
+              <div className="gecko-move-ticks">
+              {/* The explanations are tooltips, not text (owner 2026-12-04): the
+                  row stays two plain ticks. */}
+              <label className="gecko-walkin-surveyed"
+                title={move.damages.length > 0
+                  ? `${move.damages.length} damage${move.damages.length === 1 ? '' : 's'} listed, so the box is surveyed.`
+                  : needsSurvey
+                    ? 'This step will not gate the box in without a survey. Tick it for "none found", or list the damages above.'
+                    : 'Tick it to record a clean survey with the gate-in.'}>
                 <input type="checkbox" className="gecko-checkbox"
                   checked={move.surveyed || move.damages.length > 0}
                   disabled={move.damages.length > 0}
-                  title={move.damages.length > 0 ? 'Damages are listed, so the box is surveyed.' : undefined}
                   onChange={e => onChange({ surveyed: e.target.checked })} />
-                <span>
-                  <span className="gecko-ot-rule-name">
-                    Surveyed{needsSurvey && <span className="gecko-required-mark"> *</span>}
-                  </span>
-                  <span className="gecko-cell-meta">
-                    {move.damages.length > 0
-                      ? `${move.damages.length} damage${move.damages.length === 1 ? '' : 's'} listed, so the box is surveyed.`
-                      : needsSurvey
-                        ? 'This step will not gate the box in without a survey. Tick it for "none found", or list the damages above.'
-                        : 'Tick it to record a clean survey with the gate-in.'}
-                  </span>
+                <span className="gecko-ot-rule-name">
+                  Surveyed{needsSurvey && <span className="gecko-required-mark"> *</span>}
                 </span>
               </label>
+
+              {/* SKIP ELEC CHARGES (owner 2026-12-04), beside Surveyed (owner's
+                  placement, same day). A reefer drop-off only, full or empty,
+                  every tenant — no rule here ties it to a tenant or an order
+                  type. This block is drop-off only, so a pick-up never shows it. */}
+              {reeferBox && (
+                <label className="gecko-walkin-surveyed"
+                  title="Reefer power for this box will not be charged at gate-out.">
+                  <input type="checkbox" className="gecko-checkbox" checked={move.skipPowerCharge}
+                    onChange={e => onChange({ skipPowerCharge: e.target.checked })} />
+                  <span className="gecko-ot-rule-name">Skip Elec Charges</span>
+                </label>
+              )}
+              </div>
               {err('surveyed') && <div className="gecko-field-error">{err('surveyed')}</div>}
+              {err('skipPowerCharge') && <div className="gecko-field-error">{err('skipPowerCharge')}</div>}
             </Section>
           )}
 
@@ -783,20 +809,6 @@ export function MoveCard({
                   disabled={!editable(move, 'reefer')}
                   onChange={e => onChange({ humidityPct: e.target.value })} />
               </GateField>
-
-              {/* SKIP ELEC CHARGES (owner 2026-12-04). Every drop-off, full or
-                  empty, every tenant — no rule here ties it to a tenant or an
-                  order type. A pick-up never shows it: the API refuses one. */}
-              {drop && (
-                <GateField label="Skip Elec Charges" error={err('skipPowerCharge')}
-                  hint="Reefer power for this box will not be charged at gate-out.">
-                  <label className="gecko-walkin-surveyed">
-                    <input type="checkbox" className="gecko-checkbox" checked={move.skipPowerCharge}
-                      onChange={e => onChange({ skipPowerCharge: e.target.checked })} />
-                    <span>ไม่คิดค่าไฟ</span>
-                  </label>
-                </GateField>
-              )}
 
               <GateField label="Agent seal" required={needs('seals')} error={err('seals')}>
                 <input className="gecko-input gecko-text-mono" maxLength={20} value={move.seals[0]?.sealNo ?? ''}
