@@ -43,6 +43,12 @@ export const MASTER_PERMISSIONS = {
    * branch, so a planner who covers one depot cannot mark a box at another.
    */
   yardManage: 'tos.yard.manage',
+  /**
+   * Tick or untick "Skip Elec Charges" on a standing box. The gate clerk's own
+   * permission (it is ticked at the gate in the first place), checked at the
+   * visit's branch.
+   */
+  skipPowerCharge: 'tos.gate.create',
 } as const;
 
 // ─── the registry row, as the PUT needs it ────────────────────────────────────
@@ -316,6 +322,23 @@ export const setVisitCondition = (
 /** Null or '' clears it. Max 500. 409 once the box has gated out. */
 export const setEmrRemarks = (visitId: string, remarks: string | null) =>
   apiSend<VisitStateResponse>('PUT', `/api/tos/visits/${visitId}/emr-remarks`, { remarks });
+
+/** A stay's "Skip Elec Charges" tick after a change. */
+export interface SkipPowerChargeResponse {
+  containerVisitId: string;
+  containerNo: string;
+  branchId: string;
+  skipPowerCharge: boolean;
+  reason: string | null;
+}
+
+/**
+ * Tick or untick "Skip Elec Charges" after gate-in (owner 2026-12-04). The
+ * reason (3–300) is required and goes on the box's log and audit trail. 409
+ * once the box has gated out: its power was settled then.
+ */
+export const setSkipPowerCharge = (visitId: string, body: { skip: boolean; reason: string }) =>
+  apiSend<SkipPowerChargeResponse>('PUT', `/api/tos/visits/${visitId}/skip-power-charge`, body);
 
 /**
  * The conditions that carry the damage hold.

@@ -67,6 +67,11 @@ export interface InquiryRow {
   conditionCode: string | null;
   /** The EMR desk's note on this stay; also an INFO finding at gate-out. */
   emrRemarks?: string | null;
+  /**
+   * "Skip Elec Charges" is ticked on this stay: reefer power is not charged at
+   * gate-out. Optional because an API older than 2026-12-04 does not send it.
+   */
+  skipPowerCharge?: boolean;
   gradeCode: string | null;
   yardId: string | null;
   positionText: string | null;

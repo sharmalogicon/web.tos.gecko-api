@@ -160,6 +160,14 @@ export interface MoveDraft {
    */
   slotOverrideReason: string;
 
+  /**
+   * "Skip Elec Charges" (ไม่คิดค่าไฟ), owner 2026-12-04: this box's reefer power
+   * is not charged at gate-out. It is still plugged in and its hours logged —
+   * only the charge is skipped. Drop-offs only; never sent true on a pick-up.
+   * Changeable later from the unit inquiry, with a reason, until it leaves.
+   */
+  skipPowerCharge: boolean;
+
   /** Drop-off rows with a damaged condition carry a survey (§23.3). */
   damages: TripDamage[];
 
@@ -466,6 +474,7 @@ export function blankMove(trip: TripType, defaults: {
     checkDigitOverrideReason: '',
     lateOverrideReason: '',
     slotOverrideReason: '',
+    skipPowerCharge: false,
     damages: [],
     vasMenu: [],
     vasTicked: [],
@@ -916,6 +925,8 @@ export function moveToTripRow(move: MoveDraft, branchId: string, transactionAt: 
       // Only with a slot: there are no stacking rules to override without one,
       // and a reason sent by someone who may not override is a 400.
       slotOverrideReason: move.yardSlotId ? textOrNull(move.slotOverrideReason) : null,
+      // A pick-up never carries it: the API answers 400 / SKIP_POWER_ON_PICKUP.
+      skipPowerCharge: move.trip === 'DROP_OFF_CONT' ? move.skipPowerCharge : false,
     },
   };
 

@@ -462,6 +462,13 @@ export function MoveCard({
               <Icon name="alertCircle" size={13} /> {move.error.message}
             </div>
           )}
+          {/* A pick-up has no Skip Elec Charges box to hang this on, so a
+              400 on the field (which hiding the box should prevent) lands here. */}
+          {!drop && err('skipPowerCharge') && (
+            <div className="gecko-eirin-finding gecko-eirin-finding-block">
+              <Icon name="alertCircle" size={13} /> <span>{err('skipPowerCharge')}</span>
+            </div>
+          )}
           {blocked.map(h => (
             <div key={h.containerHoldId} className="gecko-eirin-finding gecko-eirin-finding-block">
               <Icon name="lock" size={13} /> Hold {h.holdCode}{h.description ? ` — ${h.description}` : ''}
@@ -776,6 +783,20 @@ export function MoveCard({
                   disabled={!editable(move, 'reefer')}
                   onChange={e => onChange({ humidityPct: e.target.value })} />
               </GateField>
+
+              {/* SKIP ELEC CHARGES (owner 2026-12-04). Every drop-off, full or
+                  empty, every tenant — no rule here ties it to a tenant or an
+                  order type. A pick-up never shows it: the API refuses one. */}
+              {drop && (
+                <GateField label="Skip Elec Charges" error={err('skipPowerCharge')}
+                  hint="Reefer power for this box will not be charged at gate-out.">
+                  <label className="gecko-walkin-surveyed">
+                    <input type="checkbox" className="gecko-checkbox" checked={move.skipPowerCharge}
+                      onChange={e => onChange({ skipPowerCharge: e.target.checked })} />
+                    <span>ไม่คิดค่าไฟ</span>
+                  </label>
+                </GateField>
+              )}
 
               <GateField label="Agent seal" required={needs('seals')} error={err('seals')}>
                 <input className="gecko-input gecko-text-mono" maxLength={20} value={move.seals[0]?.sealNo ?? ''}
@@ -1162,6 +1183,7 @@ export function MoveCard({
             <Readback label="Coupon" value={move.result.couponRef ?? '—'} />
             <Readback label="Order" value={move.result.orderNo} />
             {move.result.surveyId && <Readback label="Survey" value={move.result.surveyId.slice(0, 8)} />}
+            {drop && move.skipPowerCharge && <Readback label="Elec charges" value="Skipped" />}
             {(move.result.holdsApplied ?? []).length > 0 && (
               <Readback label="Holds put on" value={(move.result.holdsApplied ?? []).join(', ')} />
             )}

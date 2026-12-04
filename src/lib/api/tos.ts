@@ -435,6 +435,12 @@ export interface GateTransactionRequest {
    * else it is a 400 on this field. It is kept on the box's gate-in history.
    */
   slotOverrideReason?: string | null;
+  /**
+   * SKIP ELEC CHARGES: the box's reefer power is not charged at gate-out (no
+   * cash line, no credit line). It is still plugged in and its hours still
+   * logged. Drop-offs only — on a pick-up it is a 400 on this field.
+   */
+  skipPowerCharge?: boolean;
   remarks?: string | null;
   materialCode?: string | null;
   maxGrossWeightKg?: number | null;

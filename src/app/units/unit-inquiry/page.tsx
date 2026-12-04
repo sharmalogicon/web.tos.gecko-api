@@ -24,6 +24,7 @@ import {
   type ContainerStory, type StoryVisit,
 } from '@/lib/api/container-story';
 import { MASTER_PERMISSIONS, type RegistryRow } from '@/lib/api/container-master';
+import { CONTAINERS_PATH, INQUIRY_PERMISSION, type InquiryDetail } from '@/lib/api/container-inquiry';
 import { MasterDataTab } from './_components/MasterDataTab';
 import { FixedPortsTab } from './_components/FixedPortsTab';
 import { YardStatePanel } from './_components/YardStatePanel';
@@ -101,6 +102,16 @@ function UnitInquiry() {
   const equipmentTypes = useApiList<EquipmentType>(asked && can(STORY_PERMISSIONS.registryView)
     ? '/api/master/equipment-types?pageSize=200&includeInactive=true' : null);
   const yard = current?.yardId ? yards.data?.find(y => y.yardId === current.yardId) ?? null : null;
+  /**
+   * "SKIP ELEC CHARGES" lives on the container-inquiry row, not on the story,
+   * so the open stay's row is read for it. Only for a box standing in the yard
+   * and only by someone who may read the inquiry. `undefined` — not read yet,
+   * another stay, or an API older than the field — shows no badge and no toggle.
+   */
+  const inquiry = useApi<InquiryDetail>(s && current?.isInYard && can(INQUIRY_PERMISSION)
+    ? `${CONTAINERS_PATH}/${encodeURIComponent(s.containerNo)}` : null);
+  const skipPowerCharge = inquiry.data?.latest?.containerVisitId === current?.containerVisitId
+    ? inquiry.data?.latest?.skipPowerCharge : undefined;
   /**
    * WHERE IT STANDS, in slot terms. The story knows the position TEXT; only
    * `/yard/locate` knows the slot behind it, the block it is in, and what is
@@ -249,6 +260,11 @@ function UnitInquiry() {
               <div className="gecko-row" style={{ gap: 6, marginTop: 4 }}>
                 <span className={`gecko-badge gecko-badge-${s.isInYard ? 'success' : 'gray'}`}>{s.isInYard ? 'IN YARD' : 'NOT IN YARD'}</span>
                 {activeHolds.data?.isHeld && <span className="gecko-badge gecko-badge-error">HELD</span>}
+                {skipPowerCharge === true && (
+                  <span className="gecko-badge gecko-badge-warning" title="Reefer power for this box will not be charged at gate-out.">
+                    Elec charges skipped
+                  </span>
+                )}
                 {/* The registry's lifecycle states are IN_SERVICE / OFF_HIRED / SOLD / TOTAL_LOSS / SCRAPPED.
                     It never says ACTIVE, so the old test here badged every healthy box with "IN_SERVICE". */}
                 {reg && reg.status !== 'IN_SERVICE' && (
@@ -400,6 +416,9 @@ function UnitInquiry() {
                 emrRemarks={current?.emrRemarks ?? null}
                 canManage={canAt(MASTER_PERMISSIONS.yardManage, current?.branchId)}
                 onChanged={() => { story.reload(); activeHolds.reload(); setAuditKey(k => k + 1); }}
+                skipPowerCharge={skipPowerCharge}
+                canSkipPower={canAt(MASTER_PERMISSIONS.skipPowerCharge, current?.branchId)}
+                onSkipChanged={() => { inquiry.reload(); story.reload(); setAuditKey(k => k + 1); }}
               />
             )}
             {tab === 'audit' && asked && (

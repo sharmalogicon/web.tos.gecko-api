@@ -64,7 +64,11 @@ export interface ReeferCandidate {
   suggestedSetPointC: number | null;
 }
 
-export type ReeferPowerOutcome = 'PRICED' | 'NO_SESSIONS' | 'CHARGE_CODE_NOT_SET' | 'RATE_NOT_SET' | 'PRICED_ZERO';
+/**
+ * SKIPPED (2026-12-04): "Skip Elec Charges" is ticked on the stay — the hours
+ * are still counted, `amount` is 0, and nothing is charged at gate-out.
+ */
+export type ReeferPowerOutcome = 'PRICED' | 'NO_SESSIONS' | 'CHARGE_CODE_NOT_SET' | 'RATE_NOT_SET' | 'PRICED_ZERO' | 'SKIPPED';
 
 /**
  * Revenue's power charge for one container visit: all its sessions summed, then
@@ -173,6 +177,7 @@ export function powerLabel(p: ReeferPower): { text: string; priced: boolean } {
     const amount = p.amount.toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     return { text: `${amount} ${p.currency ?? ''}`.trim(), priced: true };
   }
+  if (p.outcome === 'SKIPPED') return { text: 'Skipped', priced: false };
   if (p.outcome === 'CHARGE_CODE_NOT_SET') return { text: 'Charge code not set', priced: false };
   if (p.outcome === 'NO_SESSIONS') return { text: 'No sessions', priced: false };
   return { text: 'Rate not set', priced: false };

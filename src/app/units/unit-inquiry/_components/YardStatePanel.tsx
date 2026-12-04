@@ -6,7 +6,7 @@ import { useToast } from '@/components/ui/Toast';
 import { useConditions, useGrades } from '@/lib/api/lookups';
 import { ApiError } from '@/lib/api/problem';
 import {
-  putsOnDamageHold, setEmrRemarks, setVisitCondition, type VisitStateResponse,
+  putsOnDamageHold, setEmrRemarks, setSkipPowerCharge, setVisitCondition, type VisitStateResponse,
 } from '@/lib/api/container-master';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
 
@@ -31,7 +31,10 @@ import { ErrorBanner } from '@/components/ui/ErrorBanner';
  * unserviceable condition is chosen.
  */
 
-export function YardStatePanel({ which, visitId, inYard, conditionCode, gradeCode, emrRemarks, canManage, onChanged }: {
+export function YardStatePanel({
+  which, visitId, inYard, conditionCode, gradeCode, emrRemarks, canManage, onChanged,
+  skipPowerCharge, canSkipPower, onSkipChanged,
+}: {
   /** Which half this tab shows. */
   which: 'condition' | 'emr';
   visitId: string | null;
@@ -42,6 +45,11 @@ export function YardStatePanel({ which, visitId, inYard, conditionCode, gradeCod
   /** tos.yard.manage at this depot. Gate clerks do not have it. */
   canManage: boolean;
   onChanged: (state: VisitStateResponse) => void;
+  /** The stay's "Skip Elec Charges" tick; undefined while unknown (or an older API), which hides the toggle. */
+  skipPowerCharge?: boolean;
+  /** tos.gate.create at this depot — the gate clerk's permission, not tos.yard.manage. */
+  canSkipPower: boolean;
+  onSkipChanged: () => void;
 }) {
   if (!visitId) {
     return (
@@ -62,15 +70,20 @@ export function YardStatePanel({ which, visitId, inYard, conditionCode, gradeCod
       key={visitId}
       which={which}
       visitId={visitId} inYard={inYard} conditionCode={conditionCode} gradeCode={gradeCode}
-      emrRemarks={emrRemarks} canManage={canManage} onChanged={onChanged} />
+      emrRemarks={emrRemarks} canManage={canManage} onChanged={onChanged}
+      skipPowerCharge={skipPowerCharge} canSkipPower={canSkipPower} onSkipChanged={onSkipChanged} />
   );
 }
 
-function YardState({ which, visitId, inYard, conditionCode, gradeCode, emrRemarks, canManage, onChanged }: {
+function YardState({
+  which, visitId, inYard, conditionCode, gradeCode, emrRemarks, canManage, onChanged,
+  skipPowerCharge, canSkipPower, onSkipChanged,
+}: {
   which: 'condition' | 'emr';
   visitId: string; inYard: boolean;
   conditionCode: string | null; gradeCode: string | null; emrRemarks: string | null;
   canManage: boolean; onChanged: (state: VisitStateResponse) => void;
+  skipPowerCharge?: boolean; canSkipPower: boolean; onSkipChanged: () => void;
 }) {
   const { toast } = useToast();
   const { conditions } = useConditions();
@@ -250,6 +263,101 @@ function YardState({ which, visitId, inYard, conditionCode, gradeCode, emrRemark
         )}
       </section>
       )}
+
+      {/* Beside the EMR note: both are what the desk decides about a standing
+          box. Only while it is in the yard (its power is settled at gate-out),
+          only to a holder of tos.gate.create, only once the value is known. */}
+      {which === 'emr' && inYard && canSkipPower && skipPowerCharge !== undefined && (
+        <SkipPowerSection visitId={visitId} skipPowerCharge={skipPowerCharge} onChanged={onSkipChanged} />
+      )}
     </div>
+  );
+}
+
+/**
+ * "SKIP ELEC CHARGES" AFTER GATE-IN (owner 2026-12-04).
+ *
+ * The tick says the box's reefer power is not charged at gate-out. The box is
+ * still plugged in and its hours still logged — only the charge goes. Changing
+ * it needs a reason, which goes on the box's log and its audit trail.
+ */
+function SkipPowerSection({ visitId, skipPowerCharge, onChanged }: {
+  visitId: string; skipPowerCharge: boolean; onChanged: () => void;
+}) {
+  const { toast } = useToast();
+  const [want, setWant] = useState(skipPowerCharge);
+  const [reason, setReason] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<ApiError | null>(null);
+
+  const dirty = want !== skipPowerCharge;
+
+  const save = async () => {
+    if (!dirty) return;
+    if (reason.trim().length < 3) {
+      setError(new ApiError(400, 'Say why', { reason: ['Say why in a few words — it goes on the box’s log.'] }));
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      const r = await setSkipPowerCharge(visitId, { skip: want, reason: reason.trim() });
+      toast({
+        variant: 'success',
+        title: r.skipPowerCharge ? 'Elec charges will be skipped' : 'Elec charges will be charged',
+        message: r.containerNo,
+      });
+      setReason('');
+      onChanged();
+    } catch (e) {
+      setError(e instanceof ApiError ? e : new ApiError(0, 'Could not reach the Gecko API.'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <section className="gecko-cm-section">
+      <div className="gecko-cm-section-head">
+        <div className="gecko-eyebrow"><Icon name="zap" size={13} /> Skip Elec Charges</div>
+        <span className="gecko-cell-meta">The box stays plugged in and its hours are logged; only the charge is skipped.</span>
+      </div>
+
+      {error?.status !== 400 && (
+        <ErrorBanner
+          error={error}
+          detail={error?.status === 409 ? 'The box gated out while this was open; its power was settled then.' : undefined}
+        />
+      )}
+
+      <FormGrid columns={2}>
+        <Field label="Skip Elec Charges" error={error?.forField('skip')}
+          helper="Reefer power for this box will not be charged at gate-out.">
+          <label className="gecko-walkin-surveyed">
+            <input type="checkbox" className="gecko-checkbox" checked={want} disabled={saving}
+              onChange={e => setWant(e.target.checked)} />
+            <span>ไม่คิดค่าไฟ</span>
+          </label>
+        </Field>
+
+        <Field label="Why" required={dirty} error={error?.forField('reason')}
+          helper="3 to 300 characters. It goes on the box’s log and the audit trail.">
+          <input className="gecko-input" value={reason} disabled={!dirty || saving} maxLength={300}
+            placeholder={dirty ? 'Line agreed to cover the power' : 'Change the tick first'}
+            onChange={e => setReason(e.target.value)} />
+        </Field>
+      </FormGrid>
+
+      <div className="gecko-cm-save-actions gecko-cm-panel-actions">
+        <button type="button" className="gecko-btn gecko-btn-ghost gecko-btn-sm" disabled={!dirty || saving}
+          onClick={() => { setWant(skipPowerCharge); setReason(''); setError(null); }}>
+          Discard
+        </button>
+        <button type="button" className="gecko-btn gecko-btn-primary gecko-btn-sm"
+          disabled={!dirty || saving} onClick={() => void save()}>
+          {saving ? <><span className="gecko-spinner gecko-spinner-sm" /> Saving…</> : <><Icon name="save" size={14} /> Save</>}
+        </button>
+      </div>
+    </section>
   );
 }

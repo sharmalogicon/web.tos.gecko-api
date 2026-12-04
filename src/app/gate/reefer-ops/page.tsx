@@ -276,6 +276,15 @@ function PowerCell({ p, loading }: { p: ReeferPower | undefined; loading: boolea
       </span>
     );
   }
+  // Skip Elec Charges: not charged, but the box was plugged in — the hours stay.
+  if (p.outcome === 'SKIPPED') {
+    return (
+      <span title={p.message ?? undefined}>
+        <span className="gecko-badge gecko-badge-warning gecko-badge-xs">{text}</span>
+        <div className="gecko-cell-meta">{p.billableHours} h visit</div>
+      </span>
+    );
+  }
   return <span className="gecko-badge gecko-badge-gray gecko-badge-xs" title={p.message ?? undefined}>{text}</span>;
 }
 
