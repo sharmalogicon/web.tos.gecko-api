@@ -12,7 +12,7 @@ import {
   type GateFinding, type GatePreflight,
 } from '@/lib/api/tos';
 import {
-  overTruckLimit, reserveBox, saveTrip,
+  isVasSellable, overTruckLimit, reserveBox, saveTrip,
   type TripRefusalRow, type TripSaveResult, type VasOption,
 } from '@/lib/api/gate-trips';
 import { TruckVisitCard } from './_components/TruckVisitCard';
@@ -239,8 +239,16 @@ export default function GateInPage() {
    * It is also the pricing the SAVE uses, so `expectedTotal` now matches what
    * was shown and the Save stops answering 409 "the price changed".
    */
-  const priceTruck = useCallback(async (rows: MoveDraft[]) => {
-    if (!branchId) return;
+  const priceTruck = useCallback(async (start: MoveDraft[]): Promise<Record<string, VasOption[]>> => {
+    /** Each row's VAS menu as the LAST quote answered it, by row key. */
+    const menus: Record<string, VasOption[]> = {};
+    if (!branchId) return menus;
+    /** What a row's defaults were applied to: its booking place, or a walk-in's order type and box. */
+    const vasDefaultsKey = (m: MoveDraft) => (m.bookingContainerId
+      ? `B:${m.bookingContainerId}`
+      : `W:${walkInOrderTypeFor(walkInTypes, m.trip, m.fullEmpty)?.orderTypeCode ?? m.orderTypeCode}|${normaliseBox(m.containerNo)}`);
+
+    const quote = async (rows: MoveDraft[]) => {
     const booked = rows.filter(m => m.bookingContainerId && m.orderNo);
     // No booking: a walk-in. Preview is right for it — it has no next step
     // to read, and the order type its two answers name is the first step.
@@ -264,6 +272,7 @@ export default function GateInPage() {
           const q = await apiGet<WindowQuote>(`/api/revenue/window/bookings?${p}`);
           for (const m of group) {
             const box = (q.boxes ?? []).find(b => b.bookingContainerId === m.bookingContainerId);
+            menus[m.key] = box?.vasMenu ?? [];
             patchMove(m.key, {
               due: box?.due ?? [],
               billedLater: box?.billedLater ?? [],
@@ -320,6 +329,7 @@ export default function GateInPage() {
         try {
           const q = await apiGet<WindowQuote>(`/api/revenue/window/preview?${p}`);
           const box = q.boxes?.[0];
+          menus[m.key] = box?.vasMenu ?? [];
           patchMove(m.key, {
             due: box?.due ?? [],
             billedLater: box?.billedLater ?? [],
@@ -345,6 +355,41 @@ export default function GateInPage() {
         }
       }),
     ]);
+    };
+
+    await quote(start);
+
+    /**
+     * START THE ORDER TYPE'S DEFAULT VAS TICKED (owner 2026-12-08 — KORAKIT's
+     * SE009-CA ค่าผ่านลาน on every pick-up). The server charges only what is sent
+     * in `vas`, so the pre-tick is ours. Each default is ticked ONCE per order
+     * (`vasDefaultsApplied`), so a clerk's untick survives every later re-quote.
+     * A default with no price is left unticked: ticking it would block the receipt.
+     */
+    let added = false;
+    const next = start.map(m => {
+      const menu = menus[m.key];
+      if (!menu) return m;
+      const sig = vasDefaultsKey(m);
+      const applied = m.vasDefaultsFor === sig ? m.vasDefaultsApplied : [];
+      const fresh = menu
+        .filter(v => v.isDefault && isVasSellable(v) && !applied.includes(v.chargeCode))
+        .map(v => v.chargeCode);
+      if (fresh.length === 0 && m.vasDefaultsFor === sig) return m;
+      if (fresh.length > 0) added = true;
+      const patch = {
+        vasTicked: [...new Set([...m.vasTicked, ...fresh])],
+        vasDefaultsApplied: [...applied, ...fresh],
+        vasDefaultsFor: sig,
+      };
+      patchMove(m.key, patch);
+      return { ...m, ...patch };
+    });
+    // Priced once more WITH the new ticks, so the total and the Save's
+    // expectedTotal include them before the clerk saves. The second quote finds
+    // nothing new to tick, so this never loops.
+    if (added) await quote(next);
+    return menus;
   }, [branchId, patchMove, truck.haulierCode, truckCategoryCode, walkInTypes]);
 
   /**
@@ -358,8 +403,37 @@ export default function GateInPage() {
    */
   const priceRow = useCallback(async (key: string, patched?: Partial<MoveDraft>) => {
     const rows = moves.map(m => (m.key === key ? { ...m, ...patched } : m));
-    await priceTruck(rows);
+    return priceTruck(rows);
   }, [moves, priceTruck]);
+
+  /**
+   * A WALK-IN IS PRICED AS SOON AS IT CAN BE QUOTED (2026-12-08), not only on
+   * Record. Record collapsed the card the moment it priced, so the VAS panel —
+   * and a default like SE009-CA ticked inside it — was never on screen. Quotable
+   * means: an order type from the two toggles, a customer, a box type and a
+   * well-formed number. Debounced, so typing does not fire a quote per key.
+   * A booked row needs none of this: picking the booking prices it.
+   */
+  const movesRef = React.useRef(moves);
+  React.useEffect(() => { movesRef.current = moves; }, [moves]);
+  const lastQuoted = React.useRef<Record<string, string>>({});
+  const quotableSig = moves
+    .filter(m => m.isWalkIn && !m.bookingContainerId && !m.result && !m.saving
+      && !!walkInOrderTypeFor(walkInTypes, m.trip, m.fullEmpty)
+      && m.customerCode.trim() && m.equipmentTypeCode.trim() && boxLooksRight(m.containerNo))
+    .map(m => `${m.key}=${m.trip}|${m.fullEmpty}|${m.customerCode}|${m.equipmentTypeCode}|${normaliseBox(m.containerNo)}|${m.lineCode}`)
+    .join(';');
+  React.useEffect(() => {
+    const due = quotableSig.split(';').filter(Boolean)
+      .map(s => { const i = s.indexOf('='); return { key: s.slice(0, i), sig: s.slice(i + 1) }; })
+      .filter(q => lastQuoted.current[q.key] !== q.sig);
+    if (due.length === 0) return;
+    const t = setTimeout(() => {
+      for (const q of due) lastQuoted.current[q.key] = q.sig;
+      void priceTruck(movesRef.current);
+    }, 400);
+    return () => clearTimeout(t);
+  }, [quotableSig, priceTruck]);
 
   /** The clerk picked a place off a booking. One choice fills the row. */
   const pickBooking = useCallback(async (key: string, box: BookableBox) => {
@@ -466,9 +540,12 @@ export default function GateInPage() {
         };
         patchMove(key, held);
       }
-      await priceRow(key, held);
+      const menus = await priceRow(key, held);
       patchMove(key, { saving: false, reserved: true });
-      setOpenKey(cur => (cur === key ? null : cur));
+      // A row with services to sell stays OPEN, so the clerk sees the VAS ticks
+      // (a default already ticked among them) before the Save. One with none
+      // collapses, as before.
+      if ((menus[key] ?? []).length === 0) setOpenKey(cur => (cur === key ? null : cur));
     } catch (e) {
       const problem = e instanceof ApiError ? e : new ApiError(0, 'The place could not be held.');
       const code = problem.extension<string>('code');

@@ -54,6 +54,13 @@ export function VasPanel({ menu, ticked, disabled, currency, onToggle }: {
                   <label htmlFor={id} className="gecko-vas-label">
                     <span className="gecko-text-mono gecko-mono-strong">{v.chargeCode}</span>
                     {v.chargeName && <span className="gecko-vas-name">{v.chargeName}</span>}
+                    {/* Why it came ticked: the order type marks it default. */}
+                    {v.isDefault && (
+                      <span className="gecko-badge gecko-badge-gray gecko-badge-xs"
+                        title="The order type marks this service as default, so it starts ticked. Untick it if it is not wanted.">
+                        default
+                      </span>
+                    )}
                   </label>
                 </td>
                 <td className="gecko-num gecko-text-mono">

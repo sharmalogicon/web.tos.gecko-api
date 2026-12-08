@@ -149,6 +149,8 @@ export function MoveCard({
    * collapses the moment it saves and an unread warning is no warning.
    */
   const saidOnSave = (move.result?.findings ?? []).filter(f => f.severity !== 'INFO');
+  /** The ticked services, as the menu prices them — for the summary line. */
+  const vasOn = move.result ? [] : move.vasMenu.filter(v => move.vasTicked.includes(v.chargeCode));
   // Held and priced — not committed. The Save is what writes it.
   const held = move.reserved;
   const done = !!move.result;
@@ -441,7 +443,7 @@ export function MoveCard({
         )}
       </div>
 
-      {(orderNo || movement || (!carries && move.known)) && (
+      {(orderNo || movement || (!carries && move.known) || vasOn.length > 0) && (
         <div className="gecko-move-facts">
           {orderNo && (
             <span className="gecko-move-fact">
@@ -455,6 +457,15 @@ export function MoveCard({
           {!carries && move.known && (
             <span className="gecko-move-fact gecko-tone-warning">
               {drop ? 'On no order' : 'On no order — nothing to release'}
+            </span>
+          )}
+          {/* What is being sold on this box, so a COLLAPSED card still says
+              what it charges — a default VAS starts ticked (2026-12-08). */}
+          {vasOn.length > 0 && (
+            <span className="gecko-move-fact">
+              VAS: {vasOn.map(v => [
+                v.chargeCode, v.chargeName, `${v.currencyCode === 'THB' || !v.currencyCode ? '฿' : `${v.currencyCode} `}${v.total.toFixed(2)}`,
+              ].filter(Boolean).join(' ')).join(' · ')}
             </span>
           )}
         </div>

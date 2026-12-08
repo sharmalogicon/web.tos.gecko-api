@@ -309,6 +309,13 @@ export interface VasOption {
   total: number;
   currencyCode: string;
   scheduleNo: string | null;
+  /**
+   * The order type marks this VAS as default (2026-12-08): the gate starts it
+   * TICKED and the clerk may untick it. The server still charges only what the
+   * screen sends in `vas`, so pre-ticking is the screen's job. Optional: an
+   * older API omits it.
+   */
+  isDefault?: boolean;
 }
 
 export const isVasSellable = (v: VasOption) => v.outcome !== 'UNPRICED';
