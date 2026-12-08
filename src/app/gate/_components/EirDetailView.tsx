@@ -16,6 +16,7 @@ import { statusLabel } from '@/lib/format';
 import { EIR_PRINT_NOTE, openPdf } from '@/lib/api/open-pdf';
 import { couponPdfPath, receiptPdfPath } from '@/lib/api/receipts';
 import { receiptByNo } from '@/lib/api/cash-bills';
+import { RECEIPTS_LIST_PATH, REPORT_PERMISSIONS, type ReceiptRow } from '@/lib/api/reports';
 import { AmendTruckModal } from './AmendTruckModal';
 import {
   GATE_API, attachmentsPath, eirPath, formatBytes, formatKg,
@@ -102,8 +103,29 @@ export function EirDetailView({ id }: { id: string }) {
    * visit. The EIR itself says which receipt paid for its coupon, so when the
    * quote is silent that number is used — a paid move always has its paper.
    */
+  /**
+   * LAST RESORT: THE RECEIPTS REGISTER, BY BOOKING (owner, 2026-12-08). On a
+   * walk-in drop-off paid at the gate neither the quote nor the coupon named
+   * the receipt, yet it exists — and a truck paying for one booking has that
+   * booking's number on the receipt. So the register is searched for it, from
+   * the day before the move to today, gate-issued and not voided.
+   */
+  const quoteNamesNone = !(charges.data?.boxes ?? []).some(b => (b.lines ?? []).some(l => l.receiptNo));
+  const dayOf = (d: Date) => d.toLocaleDateString('en-CA');   // yyyy-MM-dd, the depot's day
+  const searchRegister = !!e && !e.coupon?.receiptNo && (charges.data !== null || charges.error !== null) && quoteNamesNone
+    && !!e.orderNo && canAt(REPORT_PERMISSIONS.receipts, e.branchId);
+  const registered = useApi<Paged<ReceiptRow>>(searchRegister && e
+    ? `${RECEIPTS_LIST_PATH}?branchId=${encodeURIComponent(e.branchId)}`
+      + `&from=${dayOf(new Date(new Date(e.transactionAt).getTime() - 86_400_000))}&to=${dayOf(new Date())}`
+      + `&status=ISSUED&issuedFrom=GATE&search=${encodeURIComponent(e.orderNo)}&pageSize=50`
+    : null);
+  const registerNos = (registered.data?.items ?? [])
+    .filter(r => r.orderNo === e?.orderNo)
+    .map(r => r.receiptNo);
+
   const eirReceiptNo = e?.coupon?.receiptNo ?? null;
-  const orEirReceipt = (nos: string[]) => (nos.length > 0 || !eirReceiptNo ? nos : [eirReceiptNo]);
+  const orEirReceipt = (nos: string[]) =>
+    nos.length > 0 ? nos : eirReceiptNo ? [eirReceiptNo] : [...new Set(registerNos)];
 
   const receiptNos = orEirReceipt([...new Set(
     (charges.data?.boxes ?? [])
