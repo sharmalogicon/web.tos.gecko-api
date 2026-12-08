@@ -95,12 +95,22 @@ export function EirDetailView({ id }: { id: string }) {
    * traversal, so the buttons and the table cannot disagree about which
    * receipt is first.
    */
-  const receiptNos = [...new Set(
+  /**
+   * THE EIR'S OWN WORD AS A FALLBACK (owner, 2026-12-08). A cash drop-off with
+   * a receipt showed neither Print receipt nor Coupon: the visit quote named no
+   * receipt for it, because its paid charges never got keyed to the truck
+   * visit. The EIR itself says which receipt paid for its coupon, so when the
+   * quote is silent that number is used — a paid move always has its paper.
+   */
+  const eirReceiptNo = e?.coupon?.receiptNo ?? null;
+  const orEirReceipt = (nos: string[]) => (nos.length > 0 || !eirReceiptNo ? nos : [eirReceiptNo]);
+
+  const receiptNos = orEirReceipt([...new Set(
     (charges.data?.boxes ?? [])
       .flatMap(b => b.lines ?? [])
       .map(l => l.receiptNo)
       .filter((n): n is string => Boolean(n)),
-  )];
+  )]);
 
   /**
    * THE RECEIPTS OF THIS GATE TRANSACTION, not of the whole truck.
@@ -122,12 +132,12 @@ export function EirDetailView({ id }: { id: string }) {
   const boxesHere = quoteBoxes.some(b => b.gateTransactionId)
     ? quoteBoxes.filter(b => b.gateTransactionId === e?.gateTransactionId)
     : quoteBoxes;
-  const receiptNosHere = [...new Set(
+  const receiptNosHere = orEirReceipt([...new Set(
     boxesHere
       .flatMap(b => b.lines ?? [])
       .map(l => l.receiptNo)
       .filter((n): n is string => Boolean(n)),
-  )];
+  )]);
 
   const printTruckIn = async () => {
     if (!e) return;
