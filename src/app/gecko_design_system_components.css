@@ -10531,6 +10531,16 @@ th.gecko-cell-tight {
 /* The print note reads left where it sits under a left-aligned row of buttons. */
 .gecko-print-note-left { text-align: left; margin-left: 0; }
 
+/* The same printing advice as a footnote at the foot of a page (EIR detail),
+   where it reads as guidance rather than crowding the button toolbar. */
+.gecko-print-note-foot {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  font-style: italic;
+  color: var(--gecko-text-secondary);
+}
+
 /* A link that is really a button: same look, but it can carry a disabled state
    and a busy label, which an <a> to an authorised PDF cannot. */
 .gecko-link-button {

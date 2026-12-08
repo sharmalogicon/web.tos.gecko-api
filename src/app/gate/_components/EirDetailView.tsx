@@ -362,10 +362,6 @@ export function EirDetailView({ id }: { id: string }) {
               ))}
             </div>
           )}
-          {/* The EIR prints VALUES ONLY onto pre-printed stationery. At "Fit to
-              page" every value lands a few millimetres out and the whole form
-              is wrong — which nobody notices until a driver is holding it. */}
-          <div className="gecko-print-note">{EIR_PRINT_NOTE}</div>
         </div>
       </div>
 
@@ -587,6 +583,12 @@ export function EirDetailView({ id }: { id: string }) {
       {e && <AuditLogSection path={`${GATE_API}/transactions/${e.gateTransactionId}/audit`} refreshKey={auditKey} />}
       {e && <AuditLogSection title="Truck visit log" path={`${GATE_API}/visits/${e.truckVisitId}/audit`}
         refreshKey={auditKey} showRef />}
+
+      {/* The EIR prints VALUES ONLY onto pre-printed stationery. At "Fit to
+          page" every value lands a few millimetres out and the whole form is
+          wrong — which nobody notices until a driver is holding it. At the foot
+          of the page (owner, 2026-12-08), so the toolbar holds only buttons. */}
+      <p className="gecko-print-note-foot">{EIR_PRINT_NOTE}</p>
 
       {amending && e && visit.data && (
         <AmendTruckModal eir={e} visit={visit.data}
