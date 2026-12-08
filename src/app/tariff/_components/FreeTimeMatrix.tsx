@@ -26,14 +26,48 @@ const CARGO = [
   { code: 'DG', label: 'DG' },
 ] as const;
 
-/** A matrix cell is a STORAGE rule with no size: that is what the grid can show. */
+/**
+ * A STORAGE rule with no size that the grid can SHOW, either in its own cell or
+ * filling several (owner 2026-12-08):
+ *   FULL  — direction EXPORT, IMPORT or any; cargo NORMAL, REEFER, DG or any.
+ *   EMPTY — direction any (the row has no direction); cargo NORMAL, REEFER or any.
+ * A rule with direction "any" fills both the Export and Import cells of its
+ * cargo; one with cargo "any" fills every cargo cell of its row. Everything
+ * else — a size, another kind, full/empty "any", a directed EMPTY rule, EMPTY
+ * DG — is listed under the grid, untouched.
+ */
 const isMatrixRule = (r: FreeTimeDraft): boolean =>
   r.freeTimeKind === 'STORAGE'
   && r.equipmentSize === ''
-  && ((r.fullEmpty === 'FULL' && (r.direction === 'EXPORT' || r.direction === 'IMPORT')
-       && CARGO.some(c => c.code === r.cargoGroup))
+  && ((r.fullEmpty === 'FULL' && (r.direction === '' || r.direction === 'EXPORT' || r.direction === 'IMPORT')
+       && (r.cargoGroup === '' || CARGO.some(c => c.code === r.cargoGroup)))
     || (r.fullEmpty === 'EMPTY' && r.direction === ''
-       && (r.cargoGroup === 'NORMAL' || r.cargoGroup === 'REEFER')));
+       && (r.cargoGroup === '' || r.cargoGroup === 'NORMAL' || r.cargoGroup === 'REEFER')));
+
+/** What one cell shows: the rule that will price it, and whether it is the cell's own. */
+interface CellValue { rule: FreeTimeDraft | null; own: boolean; tooltip?: string }
+
+/**
+ * The rule that PRICES a cell, picked the way the API picks it
+ * (FreeTimeMatcher.Best): the most specific matching rule wins — a named cargo
+ * outweighs a named direction. So the grid shows exactly what will be charged.
+ */
+function resolve(rules: FreeTimeDraft[], fullEmpty: string, direction: string, cargoGroup: string): CellValue {
+  const candidates = rules.filter(r => isMatrixRule(r) && r.fullEmpty === fullEmpty
+    && (r.direction === '' || r.direction === direction)
+    && (r.cargoGroup === '' || r.cargoGroup === cargoGroup));
+  if (candidates.length === 0) return { rule: null, own: false };
+  const score = (r: FreeTimeDraft) => (r.cargoGroup ? 4 : 0) + (r.direction ? 2 : 0);
+  const best = candidates.reduce((a, b) => (score(b) > score(a) ? b : a));
+  const own = best.direction === direction && best.cargoGroup === cargoGroup;
+  const anyDir = fullEmpty === 'FULL' && best.direction === '';
+  const anyCargo = best.cargoGroup === '';
+  const tooltip = own ? undefined
+    : anyDir && anyCargo ? 'Applies to any direction and any cargo'
+    : anyDir ? 'Applies to any direction'
+    : 'Applies to any cargo';
+  return { rule: best, own, tooltip };
+}
 
 export function FreeTimeMatrix({ rules, onChange, readOnly = false, error }: {
   rules: FreeTimeDraft[];
@@ -42,18 +76,21 @@ export function FreeTimeMatrix({ rules, onChange, readOnly = false, error }: {
   error?: string | null;
 }) {
   const others = rules.filter(r => !isMatrixRule(r));
+  /**
+   * WHAT IS BEING TYPED INTO A CELL THAT SHOWED AN INHERITED VALUE, while it
+   * has focus. Without it, typing "7" then "0" into a cell inheriting 7 would
+   * drop the "7" (it changes nothing) before the "0" arrives. `inherited` is
+   * what the cell showed when the clerk entered it.
+   */
+  const [typing, setTyping] = React.useState<{ id: string; text: string; inherited: string } | null>(null);
 
-  const find = (fullEmpty: string, direction: string, cargoGroup: string) =>
+  const ownRule = (fullEmpty: string, direction: string, cargoGroup: string) =>
     rules.find(r => isMatrixRule(r) && r.fullEmpty === fullEmpty && r.direction === direction && r.cargoGroup === cargoGroup);
 
-  const valueOf = (fullEmpty: string, direction: string, cargoGroup: string) =>
-    find(fullEmpty, direction, cargoGroup)?.freeUnits ?? '';
-
-  /** Empty means "no rule", not "zero days" — so clearing a cell drops the row. */
-  function setCell(fullEmpty: string, direction: string, cargoGroup: string, raw: string) {
+  /** Empty means "no rule", not "zero days" — so clearing a cell drops its own row. */
+  function setOwn(fullEmpty: string, direction: string, cargoGroup: string, text: string) {
     if (!onChange) return;
-    const text = raw.trim();
-    const existing = find(fullEmpty, direction, cargoGroup);
+    const existing = ownRule(fullEmpty, direction, cargoGroup);
     if (text === '') {
       onChange(existing ? rules.filter(r => r.key !== existing.key) : rules);
       return;
@@ -63,20 +100,56 @@ export function FreeTimeMatrix({ rules, onChange, readOnly = false, error }: {
       : [...rules, newFreeTime({ fullEmpty, direction, cargoGroup, freeUnits: text })]);
   }
 
-  const cell = (fullEmpty: string, direction: string, cargoGroup: string) => (
-    <td key={`${fullEmpty}-${direction}-${cargoGroup}`}>
-      {readOnly ? (
-        <span className="gecko-freetime-read">{valueOf(fullEmpty, direction, cargoGroup) || '—'}</span>
-      ) : (
-        <input
-          className="gecko-input gecko-freetime-input"
-          type="number" min={0} max={3650} placeholder="0"
-          aria-label={`${fullEmpty} ${direction || 'any direction'} ${cargoGroup} free days`}
-          value={valueOf(fullEmpty, direction, cargoGroup)}
-          onChange={e => setCell(fullEmpty, direction, cargoGroup, e.target.value)} />
-      )}
-    </td>
-  );
+  /**
+   * A cell that INHERITS gets a rule of its own only when the number changes
+   * (owner 2026-12-08). Typing the inherited number back, or clearing the cell,
+   * leaves it inheriting — and drops the rule this edit had added.
+   */
+  function typeInherited(id: string, inherited: string, fullEmpty: string, direction: string, cargoGroup: string, raw: string) {
+    const text = raw.trim();
+    setTyping({ id, text: raw, inherited });
+    setOwn(fullEmpty, direction, cargoGroup, text === inherited ? '' : text);
+  }
+
+  const cell = (fullEmpty: string, direction: string, cargoGroup: string) => {
+    const id = `${fullEmpty}-${direction}-${cargoGroup}`;
+    const v = resolve(rules, fullEmpty, direction, cargoGroup);
+    const shown = v.rule?.freeUnits ?? '';
+    const label = `${fullEmpty} ${direction || 'any direction'} ${cargoGroup} free days`;
+    const editingInherited = typing?.id === id;
+    return (
+      <td key={id}>
+        {readOnly ? (
+          <span className={`gecko-freetime-read${v.rule && !v.own ? ' gecko-freetime-inherited' : ''}`}
+            title={v.tooltip}>
+            {shown || '—'}
+          </span>
+        ) : editingInherited ? (
+          <input
+            className="gecko-input gecko-freetime-input"
+            type="number" min={0} max={3650} placeholder={typing.inherited || '0'} aria-label={label}
+            value={typing.text}
+            onChange={e => typeInherited(id, typing.inherited, fullEmpty, direction, cargoGroup, e.target.value)}
+            onBlur={() => setTyping(null)} />
+        ) : v.rule && !v.own ? (
+          /* Inherited: shown muted, as the placeholder, so typing starts a fresh
+             number instead of editing the general rule's. */
+          <input
+            className="gecko-input gecko-freetime-input gecko-freetime-inherited"
+            type="number" min={0} max={3650} placeholder={shown} aria-label={label} title={v.tooltip}
+            value=""
+            onFocus={() => setTyping({ id, text: '', inherited: shown })}
+            onChange={e => typeInherited(id, shown, fullEmpty, direction, cargoGroup, e.target.value)} />
+        ) : (
+          <input
+            className="gecko-input gecko-freetime-input"
+            type="number" min={0} max={3650} placeholder="0" aria-label={label}
+            value={shown}
+            onChange={e => setOwn(fullEmpty, direction, cargoGroup, e.target.value.trim())} />
+        )}
+      </td>
+    );
+  };
 
   return (
     <div className="gecko-stack-sm">

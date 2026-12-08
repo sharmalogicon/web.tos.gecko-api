@@ -3583,6 +3583,22 @@ input[type="checkbox"].gecko-toggle.gecko-toggle-sm:checked::after { transform: 
   border-radius: 6px;
 }
 
+/* A cell priced by a general rule — direction "any" or cargo "any" — and not
+   one of its own: same number, muted and italic, with a tooltip saying so. In
+   an editable grid the number is the placeholder, so typing starts afresh. */
+.gecko-freetime-read.gecko-freetime-inherited {
+  color: var(--gecko-text-tertiary, var(--gecko-text-secondary));
+  font-style: italic;
+  border-style: dashed;
+  cursor: help;
+}
+.gecko-freetime-input.gecko-freetime-inherited { border-style: dashed; }
+.gecko-freetime-input.gecko-freetime-inherited::placeholder {
+  color: var(--gecko-text-secondary);
+  font-style: italic;
+  opacity: 1;
+}
+
 /* The header pair: the quotation on the left, free days beside it. Below the
    breakpoint they stack, because eight number inputs beside a six-field form
    is the first thing to fail on a narrow screen. */
