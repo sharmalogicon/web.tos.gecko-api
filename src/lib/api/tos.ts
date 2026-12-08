@@ -242,6 +242,21 @@ export interface GateTransaction {
    * `gateAuthorizationId` above is the same id and stays where it was.
    */
   coupon?: EirCoupon | null;
+  /**
+   * THE RECEIPTS HOLDING THIS MOVE'S CHARGES NOW (asked 2026-12-08,
+   * docs/EIR_RECEIPTS_FOR_API.md). The only source that works for a drop-off,
+   * which spends no coupon. `[]` means nothing to print; undefined means the API
+   * does not send it yet, so the screen falls back to its older guesses.
+   */
+  receipts?: EirReceiptRef[] | null;
+}
+
+export interface EirReceiptRef {
+  receiptId: string | null;
+  receiptNo: string | null;
+  status: string;
+  issuedFrom: string | null;
+  payment: string | null;
 }
 
 /**

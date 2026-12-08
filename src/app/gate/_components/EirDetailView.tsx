@@ -110,9 +110,18 @@ export function EirDetailView({ id }: { id: string }) {
    * booking's number on the receipt. So the register is searched for it, from
    * the day before the move to today, gate-issued and not voided.
    */
+  /**
+   * THE API'S OWN ANSWER FIRST (asked 2026-12-08, docs/EIR_RECEIPTS_FOR_API.md).
+   * Once the EIR carries `receipts`, it is the truth for this move and the
+   * three guesses below are not consulted. Undefined = an older API build.
+   */
+  const apiKnows = Array.isArray(e?.receipts);
+  const apiNos = [...new Set((e?.receipts ?? [])
+    .filter(r => r.status === 'ISSUED' && r.receiptNo)
+    .map(r => r.receiptNo as string))];
   const quoteNamesNone = !(charges.data?.boxes ?? []).some(b => (b.lines ?? []).some(l => l.receiptNo));
   const dayOf = (d: Date) => d.toLocaleDateString('en-CA');   // yyyy-MM-dd, the depot's day
-  const searchRegister = !!e && !e.coupon?.receiptNo && (charges.data !== null || charges.error !== null) && quoteNamesNone
+  const searchRegister = !!e && !apiKnows && !e.coupon?.receiptNo && (charges.data !== null || charges.error !== null) && quoteNamesNone
     // Asked on the cash right alone: a clerk who took the money may reprint
     // it, and whether the register answers is the API's call, not a guess here.
     && !!e.orderNo && canAt(WINDOW_PERMISSIONS.collect, e.branchId);
@@ -127,7 +136,7 @@ export function EirDetailView({ id }: { id: string }) {
 
   const eirReceiptNo = e?.coupon?.receiptNo ?? null;
   const orEirReceipt = (nos: string[]) =>
-    nos.length > 0 ? nos : eirReceiptNo ? [eirReceiptNo] : [...new Set(registerNos)];
+    nos.length > 0 ? nos : apiKnows ? apiNos : eirReceiptNo ? [eirReceiptNo] : [...new Set(registerNos)];
 
   const receiptNos = orEirReceipt([...new Set(
     (charges.data?.boxes ?? [])
@@ -156,7 +165,9 @@ export function EirDetailView({ id }: { id: string }) {
   const boxesHere = quoteBoxes.some(b => b.gateTransactionId)
     ? quoteBoxes.filter(b => b.gateTransactionId === e?.gateTransactionId)
     : quoteBoxes;
-  const receiptNosHere = orEirReceipt([...new Set(
+  // This move's own receipts: the API's list when it sends one, which is
+  // already scoped to this gate transaction.
+  const receiptNosHere = apiKnows ? apiNos : orEirReceipt([...new Set(
     boxesHere
       .flatMap(b => b.lines ?? [])
       .map(l => l.receiptNo)
