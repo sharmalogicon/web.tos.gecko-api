@@ -585,6 +585,8 @@ export default function GateInPage() {
           truckCategoryCode: truckCategoryCode || null,
         },
         rows: rows.map(m => moveToTripRow(acceptTypeChange ? { ...m, acceptTypeChange: true } : m, branchId, gateAt)),
+        // The truck-wide list, kept for an older API. A current one ignores it,
+        // because every row now carries its own `vas`.
         vas: [...new Set(rows.flatMap(m => m.vasTicked))],
         payment: cashTotal > 0
           ? {

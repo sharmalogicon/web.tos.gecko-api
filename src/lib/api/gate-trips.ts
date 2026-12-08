@@ -150,6 +150,12 @@ export interface TripRow {
   equipmentTypeCode?: string | null;
   /** Sent on the SECOND Save, after the clerk agreed to the type change. */
   acceptTypeChange?: boolean | null;
+  /**
+   * THIS BOX'S OWN VAS TICKS (2026-12-08). Sent on EVERY row, `[]` when none:
+   * as soon as any row carries `vas` the API charges per box and ignores the
+   * truck-level list, which charged a VAS ticked on box 1 on box 2 as well.
+   */
+  vas?: string[];
 }
 
 export interface TripTruck {

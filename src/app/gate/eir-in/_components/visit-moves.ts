@@ -929,6 +929,9 @@ export function moveToTripRow(move: MoveDraft, branchId: string, transactionAt: 
       // A pick-up never carries it: the API answers 400 / SKIP_POWER_ON_PICKUP.
       skipPowerCharge: move.trip === 'DROP_OFF_CONT' ? move.skipPowerCharge : false,
     },
+    // This box's own ticks, on every row ([] when none) — never the truck's
+    // union, which made the API charge box 1's VAS on box 2 as well.
+    vas: [...move.vasTicked],
   };
 
   if (move.bookingContainerId) {
