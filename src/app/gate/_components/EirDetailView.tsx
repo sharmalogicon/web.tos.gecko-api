@@ -16,7 +16,7 @@ import { statusLabel } from '@/lib/format';
 import { EIR_PRINT_NOTE, openPdf } from '@/lib/api/open-pdf';
 import { couponPdfPath, receiptPdfPath } from '@/lib/api/receipts';
 import { receiptByNo } from '@/lib/api/cash-bills';
-import { RECEIPTS_LIST_PATH, REPORT_PERMISSIONS, type ReceiptRow } from '@/lib/api/reports';
+import { RECEIPTS_LIST_PATH, type ReceiptRow } from '@/lib/api/reports';
 import { AmendTruckModal } from './AmendTruckModal';
 import {
   GATE_API, attachmentsPath, eirPath, formatBytes, formatKg,
@@ -113,7 +113,9 @@ export function EirDetailView({ id }: { id: string }) {
   const quoteNamesNone = !(charges.data?.boxes ?? []).some(b => (b.lines ?? []).some(l => l.receiptNo));
   const dayOf = (d: Date) => d.toLocaleDateString('en-CA');   // yyyy-MM-dd, the depot's day
   const searchRegister = !!e && !e.coupon?.receiptNo && (charges.data !== null || charges.error !== null) && quoteNamesNone
-    && !!e.orderNo && canAt(REPORT_PERMISSIONS.receipts, e.branchId);
+    // Asked on the cash right alone: a clerk who took the money may reprint
+    // it, and whether the register answers is the API's call, not a guess here.
+    && !!e.orderNo && canAt(WINDOW_PERMISSIONS.collect, e.branchId);
   const registered = useApi<Paged<ReceiptRow>>(searchRegister && e
     ? `${RECEIPTS_LIST_PATH}?branchId=${encodeURIComponent(e.branchId)}`
       + `&from=${dayOf(new Date(new Date(e.transactionAt).getTime() - 86_400_000))}&to=${dayOf(new Date())}`
