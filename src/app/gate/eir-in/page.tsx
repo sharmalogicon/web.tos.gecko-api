@@ -12,7 +12,7 @@ import {
   type GateFinding, type GatePreflight,
 } from '@/lib/api/tos';
 import {
-  isVasSellable, overTruckLimit, reserveBox, saveTrip,
+  overTruckLimit, reserveBox, saveTrip,
   type TripRefusalRow, type TripSaveResult, type VasOption,
 } from '@/lib/api/gate-trips';
 import { TruckVisitCard } from './_components/TruckVisitCard';
@@ -243,10 +243,6 @@ export default function GateInPage() {
     /** Each row's VAS menu as the LAST quote answered it, by row key. */
     const menus: Record<string, VasOption[]> = {};
     if (!branchId) return menus;
-    /** What a row's defaults were applied to: its booking place, or a walk-in's order type and box. */
-    const vasDefaultsKey = (m: MoveDraft) => (m.bookingContainerId
-      ? `B:${m.bookingContainerId}`
-      : `W:${walkInOrderTypeFor(walkInTypes, m.trip, m.fullEmpty)?.orderTypeCode ?? m.orderTypeCode}|${normaliseBox(m.containerNo)}`);
 
     const quote = async (rows: MoveDraft[]) => {
     const booked = rows.filter(m => m.bookingContainerId && m.orderNo);
@@ -357,38 +353,12 @@ export default function GateInPage() {
     ]);
     };
 
-    await quote(start);
-
     /**
-     * START THE ORDER TYPE'S DEFAULT VAS TICKED (owner 2026-12-08 — KORAKIT's
-     * SE009-CA ค่าผ่านลาน on every pick-up). The server charges only what is sent
-     * in `vas`, so the pre-tick is ours. Each default is ticked ONCE per order
-     * (`vasDefaultsApplied`), so a clerk's untick survives every later re-quote.
-     * A default with no price is left unticked: ticking it would block the receipt.
+     * NO VAS IS PRE-TICKED (owner 2026-12-08, reversing the same morning's
+     * pre-tick). `vasTicked` changes only by the clerk's click (toggleVas): the
+     * clerk ticks a service when it is done. `isDefault` is a label only.
      */
-    let added = false;
-    const next = start.map(m => {
-      const menu = menus[m.key];
-      if (!menu) return m;
-      const sig = vasDefaultsKey(m);
-      const applied = m.vasDefaultsFor === sig ? m.vasDefaultsApplied : [];
-      const fresh = menu
-        .filter(v => v.isDefault && isVasSellable(v) && !applied.includes(v.chargeCode))
-        .map(v => v.chargeCode);
-      if (fresh.length === 0 && m.vasDefaultsFor === sig) return m;
-      if (fresh.length > 0) added = true;
-      const patch = {
-        vasTicked: [...new Set([...m.vasTicked, ...fresh])],
-        vasDefaultsApplied: [...applied, ...fresh],
-        vasDefaultsFor: sig,
-      };
-      patchMove(m.key, patch);
-      return { ...m, ...patch };
-    });
-    // Priced once more WITH the new ticks, so the total and the Save's
-    // expectedTotal include them before the clerk saves. The second quote finds
-    // nothing new to tick, so this never loops.
-    if (added) await quote(next);
+    await quote(start);
     return menus;
   }, [branchId, patchMove, truck.haulierCode, truckCategoryCode, walkInTypes]);
 

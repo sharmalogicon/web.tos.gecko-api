@@ -173,15 +173,8 @@ export interface MoveDraft {
 
   /** The VAS menu for this box's next movement, priced (§23.2a). */
   vasMenu: VasOption[];
+  /** What the clerk ticked — and only that: nothing is pre-ticked (owner 2026-12-08). */
   vasTicked: string[];
-  /**
-   * THE DEFAULT VAS ALREADY PRE-TICKED ON THIS ROW (2026-12-08), so a clerk's
-   * untick is never undone by the next re-quote. `vasDefaultsFor` is what they
-   * were applied to — the booking place, or the walk-in's order type and box —
-   * and when that changes the list starts again, so a new order's defaults tick.
-   */
-  vasDefaultsApplied: string[];
-  vasDefaultsFor: string;
 
   /** What this row would cost, from the quote that Record ran. */
   due: QuoteLineLike[];
@@ -486,8 +479,6 @@ export function blankMove(trip: TripType, defaults: {
     damages: [],
     vasMenu: [],
     vasTicked: [],
-    vasDefaultsApplied: [],
-    vasDefaultsFor: '',
     due: [],
     billedLater: [],
     noPrice: [],

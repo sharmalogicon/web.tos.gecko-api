@@ -460,7 +460,7 @@ export function MoveCard({
             </span>
           )}
           {/* What is being sold on this box, so a COLLAPSED card still says
-              what it charges — a default VAS starts ticked (2026-12-08). */}
+              what it charges. Only what the clerk ticked (nothing is pre-ticked). */}
           {vasOn.length > 0 && (
             <span className="gecko-move-fact">
               VAS: {vasOn.map(v => [

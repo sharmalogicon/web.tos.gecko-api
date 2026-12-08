@@ -9256,7 +9256,10 @@ label.gecko-toggle.gecko-toggle-sm input:checked ~ .gecko-toggle-track .gecko-to
   gap: 8px;
   cursor: pointer;
 }
-.gecko-vas-name { color: var(--gecko-text-secondary); }
+/* One step below the code: many charge names are stored in ALL CAPS
+   ("CLEANING CHARGE - CHEMICAL"), which at the code's size towered over it and
+   over the Thai names beside them. */
+.gecko-vas-name { color: var(--gecko-text-secondary); font-size: var(--gecko-text-xs); }
 
 .gecko-vas-table tbody tr:hover { background: var(--gecko-bg-subtle); }
 .gecko-vas-row-on { background: var(--gecko-primary-50); }

@@ -310,10 +310,10 @@ export interface VasOption {
   currencyCode: string;
   scheduleNo: string | null;
   /**
-   * The order type marks this VAS as default (2026-12-08): the gate starts it
-   * TICKED and the clerk may untick it. The server still charges only what the
-   * screen sends in `vas`, so pre-ticking is the screen's job. Optional: an
-   * older API omits it.
+   * The order type marks this VAS as default (2026-12-08). A LABEL ONLY — the
+   * service the depot usually charges. It is never pre-ticked (owner ruling,
+   * same day): the clerk ticks it when the service is done. Optional: an older
+   * API omits it.
    */
   isDefault?: boolean;
 }
