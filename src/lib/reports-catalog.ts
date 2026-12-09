@@ -401,17 +401,17 @@ export const OPERATIONAL_REPORTS: ReportDef[] = [
 
   // ── Added 2026-10-11 with the Operation report endpoints ─────────────
 
-  { id: 'op-inbound-full-in', title: 'NYK External', description: 'Full gate-ins for one agent in the period (desktop &ldquo;NYK External&rdquo;; works for any agent).',
+  { id: 'op-inbound-full-in', title: 'NYK External', description: 'Full gate-ins for one agent in the period (desktop “NYK External”; works for any agent).',
     category: 'operational', group: 'In-Bound Reports', icon: 'fileText',
     params: ['agent', 'bookingType', 'orderType'],
     document: { path: '/api/tos/reports/inbound-full-in', params: { agent: 'agentCode', bookingType: 'bookingType', orderType: 'orderType', dateFrom: 'dateFrom', dateTo: 'dateTo' }, required: ['dateFrom', 'dateTo'] }, dateLabel: 'Gate in from / to' },
 
-  { id: 'op-shore-pass-2', title: 'Shore Pass #2 (LCMT)', description: 'A terminal&rsquo;s printed shore-pass request form.',
+  { id: 'op-shore-pass-2', title: 'Shore Pass #2 (LCMT)', description: 'A terminal’s printed shore-pass request form.',
     category: 'operational', group: 'Out-Bound Reports', icon: 'fileText',
     params: ['agent'],
     document: { path: '/api/tos/reports/shore-pass-2', params: { agent: 'agentCode', dateFrom: 'dateFrom', dateTo: 'dateTo' }, required: ['dateFrom', 'dateTo'] } },
 
-  { id: 'op-shore-pass-3', title: 'Shore Pass #3', description: 'A terminal&rsquo;s printed shore-pass request form.',
+  { id: 'op-shore-pass-3', title: 'Shore Pass #3', description: 'A terminal’s printed shore-pass request form.',
     category: 'operational', group: 'Out-Bound Reports', icon: 'fileText',
     params: ['agent'],
     document: { path: '/api/tos/reports/shore-pass-3', params: { agent: 'agentCode', dateFrom: 'dateFrom', dateTo: 'dateTo' }, required: ['dateFrom', 'dateTo'] } },
@@ -567,7 +567,7 @@ export const ACCOUNTS_REPORTS: ReportDef[] = [
     params: ['agent', 'vessel', 'voyage'],
     document: { path: '/api/revenue/reports/accounting/electricity-standard-3', params: { agent: 'agentCode', vessel: 'vesselCode', voyage: 'voyageNo', dateFrom: 'dateFrom', dateTo: 'dateTo' }, required: ['dateFrom', 'dateTo'] } },
 
-  { id: 'ac-gate-oocl', title: 'Gate Charges by Line', description: 'A line&rsquo;s gate charge list, a line per container (desktop &ldquo;Gate OOCL&rdquo;).',
+  { id: 'ac-gate-oocl', title: 'Gate Charges by Line', description: 'A line’s gate charge list, a line per container (desktop “Gate OOCL”).',
     category: 'accounts', group: 'Accounting Reports', icon: 'truck',
     params: ['agent'],
     document: { path: '/api/revenue/reports/accounting/gate-oocl', params: { agent: 'agentCode', dateFrom: 'dateFrom', dateTo: 'dateTo' }, required: ['dateFrom', 'dateTo'] } },
@@ -577,27 +577,27 @@ export const ACCOUNTS_REPORTS: ReportDef[] = [
     params: ['agent', 'customer', 'blNo', 'vessel', 'voyage', 'bookingType'],
     document: { path: '/api/revenue/reports/accounting/inbound-sct1', params: { agent: 'agentCode', customer: 'customerCode', blNo: 'bookingBlNo', vessel: 'vesselCode', voyage: 'voyageNo', bookingType: 'bookingType', dateFrom: 'dateFrom', dateTo: 'dateTo' }, required: ['dateFrom', 'dateTo'] } },
 
-  { id: 'ac-lift-off-summary', title: 'Lift-Off Summary by Line', description: 'A line&rsquo;s empties in by size/type, with lift-off and cleaning (desktop &ldquo;HYUNDAI Lift-Off Summary&rdquo;).',
+  { id: 'ac-lift-off-summary', title: 'Lift-Off Summary by Line', description: 'A line’s empties in by size/type, with lift-off and cleaning (desktop “HYUNDAI Lift-Off Summary”).',
     category: 'accounts', group: 'Accounting Reports', icon: 'box',
     params: ['agent'],
     document: { path: '/api/revenue/reports/accounting/hyundai-lift-off-summary', params: { agent: 'agentCode', dateFrom: 'dateFrom', dateTo: 'dateTo' }, required: ['dateFrom', 'dateTo'] } },
 
-  { id: 'ac-lift-on-summary', title: 'Lift-On Summary by Line', description: 'A line&rsquo;s empties out by size/type, with lift-on, storage, PTI and pre-cool (desktop &ldquo;HYUNDAI Lift-On Summary&rdquo;).',
+  { id: 'ac-lift-on-summary', title: 'Lift-On Summary by Line', description: 'A line’s empties out by size/type, with lift-on, storage, PTI and pre-cool (desktop “HYUNDAI Lift-On Summary”).',
     category: 'accounts', group: 'Accounting Reports', icon: 'box',
     params: ['agent'],
     document: { path: '/api/revenue/reports/accounting/hyundai-lift-on-summary', params: { agent: 'agentCode', dateFrom: 'dateFrom', dateTo: 'dateTo' }, required: ['dateFrom', 'dateTo'] } },
 
-  { id: 'ac-line-refund', title: 'Import Refund by Line', description: 'Import boxes billed, by invoice, at the fixed refund rates (desktop &ldquo;HYUNDAI Refund&rdquo;).',
+  { id: 'ac-line-refund', title: 'Import Refund by Line', description: 'Import boxes billed, by invoice, at the fixed refund rates (desktop “HYUNDAI Refund”).',
     category: 'accounts', group: 'Accounting Reports', icon: 'invoice',
     params: ['agent'],
     document: { path: '/api/revenue/reports/accounting/hyundai-refund', params: { agent: 'agentCode', dateFrom: 'dateFrom', dateTo: 'dateTo' }, required: ['dateFrom', 'dateTo'] } },
 
-  { id: 'ac-nyk-upload', title: 'Line Vendor-Invoice Upload', description: 'A line&rsquo;s charges in the vendor-invoice upload format (desktop &ldquo;NYK Report&rdquo;; agent blank = NYK).',
+  { id: 'ac-nyk-upload', title: 'Line Vendor-Invoice Upload', description: 'A line’s charges in the vendor-invoice upload format (desktop “NYK Report”; agent blank = NYK).',
     category: 'accounts', group: 'Accounting Reports', icon: 'fileText',
     params: ['agent', 'vessel', 'voyage', 'bookingType', 'movementCode', 'blNo', 'orderType'],
     document: { path: '/api/revenue/reports/accounting/nyk', params: { agent: 'agentCode', vessel: 'vesselCode', voyage: 'voyageNo', bookingType: 'bookingType', movementCode: 'movementCode', blNo: 'bookingBlNo', orderType: 'orderType', dateFrom: 'dateFrom', dateTo: 'dateTo' }, required: ['dateFrom', 'dateTo'] } },
 
-  { id: 'ac-export-storage', title: 'Export Container Storage Activity', description: 'The export cut of Container Storage Activity (desktop &ldquo;APL&rdquo;).',
+  { id: 'ac-export-storage', title: 'Export Container Storage Activity', description: 'The export cut of Container Storage Activity (desktop “APL”).',
     category: 'accounts', group: 'Accounting Reports', icon: 'clock',
     params: ['agent', 'vessel', 'voyage'],
     document: { path: '/api/revenue/reports/accounting/apl-container-storage-activity', params: { agent: 'agentCode', vessel: 'vesselCode', voyage: 'voyageNo', dateFrom: 'dateFrom', dateTo: 'dateTo' }, required: ['dateFrom', 'dateTo'] } },

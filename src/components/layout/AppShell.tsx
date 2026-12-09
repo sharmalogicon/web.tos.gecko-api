@@ -173,6 +173,13 @@ interface NavChild {
    * So: only ever a code the API refuses on, never one invented to tidy a menu.
    */
   needsPermission?: string;
+  /**
+   * The same rule for a FAMILY of rights with one screen: shown when the user
+   * holds any code starting with this prefix. Management Reports has one
+   * permission per report (`tos.report.mgmt.v02` …) and the API filters the
+   * catalogue by them, so a user holding none would see an empty page.
+   */
+  needsPermissionPrefix?: string;
 }
 
 interface NavModule {
@@ -273,6 +280,8 @@ const NAV: NavModule[] = [
     children: [
       { id: 'reports-operational', label: 'Operational Reports', path: '/reports/operational' },
       { id: 'reports-accounts',    label: 'Accounts Reports',    path: '/reports/accounts' },
+      { id: 'reports-management',  label: 'Management Reports',  path: '/reports/management',
+        needsPermissionPrefix: 'tos.report.mgmt.' },
       { id: 'reports-schedule',    label: 'Auto-Schedule Reports', path: '/reports/schedule' },
     ]
   },
@@ -350,14 +359,19 @@ const NAV: NavModule[] = [
 // marked `needsYardMap` is offered only where `yard.map_enabled` is on. That is
 // read per depot, so this cannot be a module constant any more — the menu is
 // built inside the sidebar, which sits inside the FacilityProvider.
-function visibleNav(yardMapEnabled: boolean, holds: (permission: string) => boolean): NavModule[] {
+function visibleNav(
+  yardMapEnabled: boolean,
+  holds: (permission: string) => boolean,
+  holdsAnyOf: (prefix: string) => boolean,
+): NavModule[] {
   return NAV
     .map(m => ({
       ...m,
       children: m.children.filter(c =>
         isPathAvailable(c.path)
         && (!c.needsYardMap || yardMapEnabled)
-        && (!c.needsPermission || holds(c.needsPermission))),
+        && (!c.needsPermission || holds(c.needsPermission))
+        && (!c.needsPermissionPrefix || holdsAnyOf(c.needsPermissionPrefix))),
     }))
     .filter(m => m.children.length > 0);
 }
@@ -372,8 +386,8 @@ function Sidebar({ collapsed, onToggle }: { collapsed: boolean, onToggle: () => 
   const { mapEnabled } = useYardSettings();
   // The two administration screens are offered only to accounts the API would
   // actually let in — see `needsPermission` on NavChild.
-  const { can } = useSession();
-  const nav = useMemo(() => visibleNav(mapEnabled, can), [mapEnabled, can]);
+  const { can, canAnyOf } = useSession();
+  const nav = useMemo(() => visibleNav(mapEnabled, can, canAnyOf), [mapEnabled, can, canAnyOf]);
   // Who is signed in, and signing out, both belong to the account menu at the
   // foot of this sidebar now — the row that showed them is that menu's trigger.
   // The group to highlight and open: the one that links this page (see

@@ -72,6 +72,7 @@ export const LIVE_PATHS: readonly string[] = [
   '/reports/accounts',
   '/reports/operational-api',    // the two reports that have real queries behind them
   '/reports/accounts-api',
+  '/reports/management',         // the catalogue from the API; /reports/management/[key] runs one
   '/tariff/plans',               // schedules, /tariff/plans/new, /tariff/plans/[id]
   // MANY CUSTOMERS' SPECIAL PRICES FROM ONE WORKBOOK — bound 12 Nov 2026 to
   // /api/revenue/tariffs/multi-customer/*. Listed here the same day it was

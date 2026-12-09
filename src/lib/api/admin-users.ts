@@ -297,7 +297,17 @@ export function roleLabel(code: string, roles: RoleSummary[]): string {
  * docs/PERMISSION_MODULE_FOR_API.md; when that lands this falls back to
  * `moduleCode` on its own and nothing on screen moves.
  */
+/**
+ * The 42 management-report rights (`tos.report.mgmt.v02` …) are TOS codes, but
+ * as a list of 42 inside Terminal operations they bury the gate's own rights.
+ * They get a group of their own, right after it, with its own All / None
+ * (owner, 2026-12-09).
+ */
+export const MGMT_REPORT_PREFIX = 'tos.report.mgmt.';
+const MGMT_REPORT_GROUP = 'TOS_MGMT_REPORTS';
+
 export function moduleOf(p: PermissionDef): string {
+  if (p.permissionCode.startsWith(MGMT_REPORT_PREFIX)) return MGMT_REPORT_GROUP;
   const prefix = p.permissionCode.split('.')[0]?.toUpperCase();
   return prefix === 'ADMIN' ? 'ADMIN' : (p.moduleCode || prefix || 'OTHER');
 }
@@ -305,6 +315,7 @@ export function moduleOf(p: PermissionDef): string {
 const MODULE_NAMES: Record<string, string> = {
   ADMIN: 'Administration',
   TOS: 'Terminal operations',
+  [MGMT_REPORT_GROUP]: 'Terminal operations · Management Reports',
   MDM: 'Master data',
   REVENUE: 'Revenue & billing',
   EDI: 'EDI',

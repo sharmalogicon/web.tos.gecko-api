@@ -8,7 +8,8 @@
     "start": "next start",
     "lint": "eslint",
     "audit:styles": "tsx scripts/style-catalog/detect.ts",
-    "dev:http": "next dev"
+    "dev:http": "next dev",
+    "check:report-text": "tsx scripts/check-report-text.ts"
   },
   "dependencies": {
     "next": "16.2.4",

@@ -38,6 +38,12 @@ interface SessionValue {
   canAt: (permission: string, branchId: string | null | undefined) => boolean;
   /** The branches the user can act in for a permission; empty means none. */
   branchesFor: (permission: string) => string[];
+  /**
+   * Holds ANY permission starting with `prefix`, tenant-wide or at a branch.
+   * For a family of rights with one entry point, such as the 42
+   * `tos.report.mgmt.*` codes behind the one Management Reports page.
+   */
+  canAnyOf: (prefix: string) => boolean;
 }
 
 /**
@@ -99,6 +105,16 @@ const SessionContext = createContext<SessionValue | null>(null);
  * permission set (gecko_tos PLAN Q11 — grouped, because a 40-permission
  * OPS_MANAGER over three depots would not fit in a header otherwise).
  */
+/** Every permission code the user holds anywhere, tenant-wide or at a branch. */
+function allCodes(user: Me | null): string[] {
+  const codes = [...(user?.permissions ?? [])];
+  for (const claim of user?.branchPermissions ?? []) {
+    const at = claim.lastIndexOf("@");
+    if (at > 0) codes.push(...claim.slice(0, at).split(","));
+  }
+  return codes;
+}
+
 function branchesOf(user: Me | null, permission: string): string[] {
   const branches: string[] = [];
   for (const claim of user?.branchPermissions ?? []) {
@@ -180,6 +196,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       || (!!branchId && branchesOf(user, permission).includes(branchId)),
     branchesFor: (permission: string) =>
       user?.permissions.includes(permission) ? (user?.branches ?? []) : branchesOf(user, permission),
+    canAnyOf: (prefix: string) => allCodes(user).some(code => code.startsWith(prefix)),
   }), [status, tokenReady, user, signIn, signOut]);
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

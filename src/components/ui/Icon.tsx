@@ -105,6 +105,9 @@ export interface IconProps {
   style?: React.CSSProperties;
 }
 
+/** Whether `name` is an icon this set draws — for names that come from the API. */
+export const hasIcon = (name: string | null | undefined): name is string => !!name && name in IconPaths;
+
 export function Icon({ name, size = 18, stroke = 1.5, className = '', style = {} }: IconProps) {
   const path = IconPaths[name];
   if (!path) return null;

@@ -3781,7 +3781,6 @@ input[type="checkbox"].gecko-toggle.gecko-toggle-sm:checked::after { transform: 
   font: inherit;
   font-size: 12px;
   color: var(--gecko-text-primary);
-  cursor: pointer;
 }
 .gecko-datefield-day:hover:not(:disabled) { background: var(--gecko-bg-subtle); }
 
@@ -5025,7 +5024,7 @@ button.gecko-toggle .gecko-toggle-thumb {
 
 .gecko-report-card-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
   gap: 14px;
   margin-bottom: 8px;
 }
@@ -13223,3 +13222,194 @@ th.gecko-cell-tight {
 @media print {
   .gecko-audit-changes thead { display: table-header-group; }
 }
+
+/* ============================================================
+   MANAGEMENT REPORTS (2026-12-09)
+   The catalogue page, the criteria drawer's chips, and the run:
+   KPI cards, one trend chart per measure, the ranked table, the
+   dwell bands and the drill panel.
+   ============================================================ */
+
+.gecko-mgmt-page {
+  max-width: var(--gecko-container-max);
+  min-width: 0;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding-bottom: 40px;
+}
+.gecko-mgmt-loading { padding: 24px; }
+.gecko-mgmt-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--gecko-text-xs);
+  color: var(--gecko-primary-600);
+  text-decoration: none;
+  align-self: flex-start;
+}
+.gecko-mgmt-back:hover { text-decoration: underline; }
+
+.gecko-mgmt-search { position: relative; }
+.gecko-mgmt-search-icon {
+  position: absolute;
+  left: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--gecko-text-disabled);
+  pointer-events: none;
+}
+.gecko-mgmt-search-input { padding-left: 32px; width: 240px; }
+.gecko-mgmt-local {
+  margin-left: 8px;
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--gecko-text-secondary);
+}
+.gecko-mgmt-count { margin-left: 8px; font-weight: 500; color: var(--gecko-text-disabled); }
+.gecko-mgmt-empty { padding: 48px; }
+.gecko-mgmt-card-skeleton { height: 168px; border-radius: 12px; }
+
+/* The report's id (MR-V02) in the card's corner: the owner reads the proposal by these. */
+.gecko-report-card { position: relative; }
+.gecko-report-card-tag {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  font-family: var(--gecko-font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--gecko-text-disabled);
+}
+
+/* ── criteria drawer ── */
+.gecko-mgmt-drawer-icon { color: var(--gecko-primary-600); margin-top: 2px; }
+.gecko-mgmt-static { font-size: var(--gecko-text-sm); color: var(--gecko-text-primary); padding: 4px 0; }
+.gecko-mgmt-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.gecko-mgmt-chip {
+  padding: 3px 10px;
+  border: 1px solid var(--gecko-border);
+  border-radius: 999px;
+  background: var(--gecko-bg-surface);
+  color: var(--gecko-text-secondary);
+  font-family: inherit;
+  font-size: var(--gecko-text-xs);
+  cursor: pointer;
+}
+.gecko-mgmt-chip:hover { border-color: var(--gecko-primary-400); color: var(--gecko-text-primary); }
+.gecko-mgmt-chip-on {
+  background: var(--gecko-primary-50);
+  border-color: var(--gecko-primary-400);
+  color: var(--gecko-primary-700);
+  font-weight: 600;
+}
+
+/* ── KPI cards ── */
+.gecko-mgmt-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(170px, 100%), 1fr));
+  gap: 12px;
+}
+.gecko-mgmt-kpi { padding: 16px; gap: 8px; }
+.gecko-mgmt-kpi .gecko-stat-value { font-size: var(--gecko-text-2xl); font-variant-numeric: tabular-nums; }
+.gecko-mgmt-kpi-compare { align-items: baseline; }
+.gecko-mgmt-kpi-skeleton { height: 104px; border-radius: var(--gecko-radius-lg); }
+
+/* ── trend charts: one measure each ── */
+.gecko-mgmt-charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr));
+  gap: 12px;
+}
+.gecko-mgmt-chart { margin: 0; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.gecko-mgmt-chart-plot { position: relative; }
+.gecko-mgmt-chart-svg { width: 100%; height: auto; display: block; }
+.gecko-mgmt-grid { stroke: var(--gecko-border); stroke-width: 1; }
+.gecko-mgmt-axis { font-size: 11px; fill: var(--gecko-text-secondary); font-variant-numeric: tabular-nums; }
+.gecko-mgmt-col { fill: var(--gecko-primary-500); }
+.gecko-mgmt-col-on { fill: var(--gecko-primary-700); }
+.gecko-mgmt-compare-line {
+  fill: none;
+  stroke: var(--gecko-gray-400);
+  stroke-width: 2;
+  stroke-dasharray: 5 4;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+.gecko-mgmt-hit { fill: transparent; cursor: pointer; }
+.gecko-mgmt-legend { display: inline-flex; gap: 14px; font-size: var(--gecko-text-xs); color: var(--gecko-text-secondary); }
+.gecko-mgmt-legend-item { display: inline-flex; align-items: center; gap: 6px; }
+.gecko-mgmt-swatch-now { width: 10px; height: 10px; border-radius: 2px; background: var(--gecko-primary-500); }
+.gecko-mgmt-swatch-compare { width: 16px; border-top: 2px dashed var(--gecko-gray-400); }
+.gecko-mgmt-tip {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  min-width: 140px;
+  padding: 8px 10px;
+  border: 1px solid var(--gecko-border);
+  border-radius: var(--gecko-radius-md);
+  background: var(--gecko-bg-surface);
+  box-shadow: var(--gecko-shadow-md);
+  font-size: var(--gecko-text-xs);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  z-index: 2;
+}
+.gecko-mgmt-tip-head { font-weight: 700; margin-bottom: 2px; }
+
+/* ── the table ── */
+/* One column per measure (compare stacked beneath), headers that wrap, and a
+   table that fills the page rather than pushing it sideways. */
+
+.gecko-mgmt-table table { width: 100%; }
+.gecko-mgmt-table th { white-space: normal; vertical-align: bottom; line-height: 1.25; }
+.gecko-mgmt-table td { vertical-align: top; font-variant-numeric: tabular-nums; }
+.gecko-mgmt-table td.gecko-num { white-space: nowrap; }
+.gecko-mgmt-name { min-width: 120px; }
+.gecko-mgmt-cell-compare { font-size: 11px; color: var(--gecko-text-secondary); margin-top: 1px; }
+.gecko-mgmt-table-key { padding: 8px 12px 0; }
+.gecko-mgmt-sortable { cursor: pointer; user-select: none; }
+.gecko-mgmt-sortable:hover { color: var(--gecko-text-primary); }
+.gecko-mgmt-compare { color: var(--gecko-text-secondary); }
+.gecko-mgmt-row-drill { cursor: pointer; }
+.gecko-mgmt-row-others td { font-style: italic; color: var(--gecko-text-secondary); }
+.gecko-mgmt-row-total td { font-weight: 700; background: var(--gecko-bg-subtle); }
+.gecko-mgmt-good { color: var(--gecko-success-600); }
+.gecko-mgmt-bad { color: var(--gecko-error-600); }
+.gecko-mgmt-rank-new { font-size: 10px; color: var(--gecko-primary-600); }
+.gecko-mgmt-none { padding: 24px; text-align: center; }
+
+.gecko-mgmt-notes {
+  margin: 0;
+  padding-left: 18px;
+  font-size: var(--gecko-text-xs);
+  color: var(--gecko-text-secondary);
+  line-height: 1.6;
+}
+
+/* Criteria drawer (addendum 2026-12-09): a field the report cannot run
+   without, and a yes / no field with its "on" wording beside the switch. */
+.gecko-mgmt-required { color: var(--gecko-error-600); }
+.gecko-mgmt-toggle {
+  min-height: 32px;
+  font-size: var(--gecko-text-sm);
+  color: var(--gecko-text-primary);
+  cursor: pointer;
+}
+
+/* ── MR-S01 dwell bands ── */
+.gecko-mgmt-bands { display: flex; flex-direction: column; gap: 8px; }
+.gecko-mgmt-band { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; align-items: center; gap: 10px; }
+.gecko-mgmt-band-label { font-size: var(--gecko-text-xs); color: var(--gecko-text-secondary); }
+.gecko-mgmt-band-track { height: 14px; background: var(--gecko-bg-subtle); border-radius: 4px; overflow: hidden; }
+.gecko-mgmt-band-bar { display: block; height: 100%; background: var(--gecko-primary-500); border-radius: 0 4px 4px 0; }
+.gecko-mgmt-band-value { font-size: var(--gecko-text-sm); font-variant-numeric: tabular-nums; }
+
+/* ── drill panel ── */
+.gecko-mgmt-drill { max-width: min(1240px, 96vw); }
+.gecko-mgmt-drill .gecko-table th,
+.gecko-mgmt-drill .gecko-table td { white-space: normal; word-break: break-word; }
+.gecko-mgmt-drill-skeleton { height: 240px; }
