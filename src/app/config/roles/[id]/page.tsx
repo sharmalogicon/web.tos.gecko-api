@@ -11,11 +11,16 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { ApiError } from '@/lib/api/problem';
 import { useApi } from '@/lib/api/use-api';
 import {
-  deleteRole, groupPermissions, resetRoleRights, rightsEditable, rolePath, saveRole, saveRolePermissions,
+  MANAGE_ROLES, deleteRole, groupPermissions, resetRoleRights, rightsEditable, rolePath, saveRole, saveRolePermissions,
   useAdminRights, usePermissions, useRoles,
   type RoleDetail,
 } from '@/lib/api/admin-users';
+import { useSession } from '@/lib/auth/session';
 import { CustomisedBadge } from '../_components/CustomisedBadge';
+import { RightsPanel, applySection, diffRights } from '../_components/RightsPanel';
+
+/** A rights save waiting on "are you sure": it takes rights away. */
+interface PendingSave { payload: string[]; removed: string[]; what: string; said: string }
 
 /** Writes whose refusal (409 Owner, 400 a right you do not hold) is told in a toast. */
 const TOASTED = new Set(['rights', 'reset', 'grant']);
@@ -61,6 +66,7 @@ function RoleDetailView({ roleId }: { roleId: string }) {
   const role = useApi<RoleDetail>(rolePath(roleId));
   const { permissions, loading: loadingPerms } = usePermissions();
   const { reload: reloadRoles } = useRoles();
+  const { user } = useSession();
 
   const [live, setLive] = useState<RoleDetail | null>(null);
   const [failure, setFailure] = useState<ApiError | null>(null);
@@ -68,6 +74,7 @@ function RoleDetailView({ roleId }: { roleId: string }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const [showMissing, setShowMissing] = useState(false);
+  const [pendingSave, setPendingSave] = useState<PendingSave | null>(null);
 
   const shown = live ?? role.data;
   /** Built in: cannot be deleted or deactivated. */
@@ -79,12 +86,20 @@ function RoleDetailView({ roleId }: { roleId: string }) {
   const [description, setDescription] = useState('');
   const [active, setActive] = useState(true);
   const [picked, setPicked] = useState<string[]>([]);
+  /** The rights the drafts were last filled from: what an unsaved edit is measured against. */
+  const [filledRights, setFilledRights] = useState<string[]>([]);
+  /** A reset replaces the whole set: unsaved edits go with it. */
+  const [discardEdits, setDiscardEdits] = useState(false);
 
   /**
    * Fill the drafts from whichever version of the role is current — on open,
-   * and after each save, since both writes answer with the whole role.
+   * and after each save, since every write answers with the whole role.
    * Adjusted during render for the reason given in UserDrawer: an effect
    * paints the empty form for a frame first.
+   *
+   * Saving ONE section must not lose the edits waiting in the others, so a
+   * refill re-applies them on top of the saved rights (an edit the save
+   * just made is already in them). Only a reset starts clean.
    */
   // The rights are in the stamp too: a reset need not move `updatedAt`.
   const stamp = shown ? `${shown.roleId}|${shown.updatedAt}|${shown.permissions.join(',')}` : null;
@@ -94,7 +109,14 @@ function RoleDetailView({ roleId }: { roleId: string }) {
     setName(shown.displayName);
     setDescription(shown.description ?? '');
     setActive(shown.isActive);
-    setPicked(shown.permissions);
+    if (filledFrom === null || discardEdits) {
+      setPicked(shown.permissions);
+    } else {
+      const { added, removed } = diffRights(picked, filledRights);
+      setPicked([...new Set([...shown.permissions.filter(c => !removed.includes(c)), ...added])]);
+    }
+    setFilledRights(shown.permissions);
+    setDiscardEdits(false);
   }
 
   const run = async (what: string, call: () => Promise<RoleDetail>, said: string) => {
@@ -148,26 +170,33 @@ function RoleDetailView({ roleId }: { roleId: string }) {
     );
   }
 
-  const groups = groupPermissions(permissions);
   const missing = shown.missingStandardRights ?? [];
   const missingCount = shown.missingStandardRightsCount ?? missing.length;
-  const nameOf = (code: string) => permissions.find(p => p.permissionCode === code)?.displayName ?? code;
+  const defOf = (code: string) => permissions.find(p => p.permissionCode === code);
+  const nameOf = (code: string) => defOf(code)?.displayName ?? code;
+  /** The section a right is shown under, for the missing-rights list. */
+  const sectionOf = (code: string) => {
+    const p = defOf(code);
+    return p ? groupPermissions([p])[0]?.name ?? null : null;
+  };
   /** Built in and not Owner; worth pressing only when it would change something. */
   const resettable = locked && !rightsLocked;
   const resetUseful = !!shown.rightsCustomised || missingCount > 0;
   const detailsDirty = name !== shown.displayName
     || description !== (shown.description ?? '')
     || active !== shown.isActive;
-  const rightsDirty = picked.length !== shown.permissions.length
-    || picked.some(p => !shown.permissions.includes(p));
-
-  const toggle = (code: string) =>
-    setPicked(p => p.includes(code) ? p.filter(x => x !== code) : [...p, code]);
-
-  const toggleGroup = (codes: string[]) =>
-    setPicked(p => codes.every(c => p.includes(c))
-      ? p.filter(x => !codes.includes(x))
-      : [...new Set([...p, ...codes])]);
+  /**
+   * Save rights: at once when nothing is taken away, after an "are you sure"
+   * when something is. Taking "Create and assign roles" off a role you hold
+   * yourself locks you out of this screen, and the question says so.
+   */
+  const saveRights = (payload: string[], what: string, said: string) => {
+    const { removed } = diffRights(payload, shown.permissions);
+    if (removed.length > 0) setPendingSave({ payload, removed, what, said });
+    else void run(what, () => saveRolePermissions(roleId, payload), said);
+  };
+  const locksMeOut = (removed: string[]) =>
+    removed.includes(MANAGE_ROLES) && !!user?.roles.includes(shown.roleCode);
 
   return (
     <div className="gecko-stack gecko-stack-lg">
@@ -275,13 +304,15 @@ function RoleDetailView({ roleId }: { roleId: string }) {
                   {missing.map(code => (
                     <li key={code} className="gecko-row gecko-row-between">
                       <span>
-                        {nameOf(code)} <span className="gecko-cell-meta gecko-text-mono">{code}</span>
+                        {nameOf(code)}
+                        {sectionOf(code) && <span className="gecko-cell-meta"> · {sectionOf(code)}</span>}
+                        {' '}<span className="gecko-cell-meta gecko-text-mono">{code}</span>
                       </span>
                       {!rightsLocked && (
                         <button type="button" className="gecko-btn gecko-btn-outline gecko-btn-sm"
                           disabled={busy !== null}
                           onClick={() => void run('grant',
-                            () => saveRolePermissions(roleId, [...new Set([...picked, code])]), 'Right granted')}>
+                            () => saveRolePermissions(roleId, [...new Set([...shown.permissions, code])]), 'Right granted')}>
                           {busy === 'grant' ? 'Granting…' : 'Grant'}
                         </button>
                       )}
@@ -293,65 +324,27 @@ function RoleDetailView({ roleId }: { roleId: string }) {
           </div>
         )}
 
-        {loadingPerms && permissions.length === 0 ? (
-          <div className="gecko-cell-meta">Reading the rights…</div>
-        ) : (
-          <div className="gecko-stack gecko-stack-sm">
-            {groups.map(g => {
-              const codes = g.permissions.map(p => p.permissionCode);
-              const on = codes.filter(c => picked.includes(c)).length;
-              return (
-                <section key={g.moduleCode} className="gecko-rights-group">
-                  <div className="gecko-row gecko-rights-group-head">
-                    <span className="gecko-eyebrow gecko-flex-1">{g.name}</span>
-                    <span className="gecko-cell-meta">{on} of {codes.length}</span>
-                    {!rightsLocked && (
-                      <button type="button" className="gecko-btn gecko-btn-ghost gecko-btn-sm"
-                        disabled={busy !== null} onClick={() => toggleGroup(codes)}>
-                        {on === codes.length ? 'None' : 'All'}
-                      </button>
-                    )}
-                  </div>
-                  <div className="gecko-check-list">
-                    {g.permissions.map(p => (
-                      <label key={p.permissionCode}
-                        className={`gecko-check-row${picked.includes(p.permissionCode) ? ' gecko-check-row-on' : ''}${rightsLocked ? ' gecko-check-row-locked' : ''}`}
-                        title={p.description ?? (rightsLocked ? 'Fixed on this role' : undefined) ?? undefined}>
-                        <input type="checkbox" checked={picked.includes(p.permissionCode)}
-                          disabled={rightsLocked || busy !== null}
-                          onChange={() => toggle(p.permissionCode)} />
-                        <span className="gecko-check-label">{p.displayName}</span>
-                        <span className="gecko-cell-meta gecko-text-mono">{p.permissionCode}</span>
-                      </label>
-                    ))}
-                  </div>
-                </section>
-              );
-            })}
-          </div>
-        )}
+        <RightsPanel
+          permissions={permissions}
+          loading={loadingPerms}
+          picked={picked}
+          saved={shown.permissions}
+          readOnly={rightsLocked}
+          busy={busy !== null}
+          hiddenCount={shown.hiddenPermissionCount}
+          onChange={setPicked}
+          onSaveSection={(codes, section) =>
+            saveRights(applySection(shown.permissions, picked, codes), 'rights', `${section} saved`)}
+          onSaveAll={() => saveRights(picked, 'rights', 'Rights saved')}
+        />
 
-        {!rightsLocked && (
-          <div className="gecko-row gecko-row-right">
-            {resettable && (
-              <>
-                <button className="gecko-btn gecko-btn-outline gecko-btn-sm"
-                  disabled={!resetUseful || busy !== null}
-                  title={resetUseful ? undefined : 'This role already holds exactly Gecko’s standard rights.'}
-                  onClick={() => setConfirmReset(true)}>
-                  <Icon name="refresh" size={13} /> {busy === 'reset' ? 'Resetting…' : 'Reset to default'}
-                </button>
-                <div className="gecko-flex-1" />
-              </>
-            )}
-            {rightsDirty && (
-              <button className="gecko-btn gecko-btn-ghost gecko-btn-sm" disabled={busy !== null}
-                onClick={() => setPicked(shown.permissions)}>Undo</button>
-            )}
-            <button className="gecko-btn gecko-btn-primary gecko-btn-sm"
-              disabled={!rightsDirty || busy !== null}
-              onClick={() => void run('rights', () => saveRolePermissions(roleId, picked), 'Rights saved')}>
-              {busy === 'rights' ? 'Saving…' : 'Save rights'}
+        {resettable && (
+          <div className="gecko-row">
+            <button className="gecko-btn gecko-btn-outline gecko-btn-sm"
+              disabled={!resetUseful || busy !== null}
+              title={resetUseful ? undefined : 'This role already holds exactly Gecko’s standard rights.'}
+              onClick={() => setConfirmReset(true)}>
+              <Icon name="refresh" size={13} /> {busy === 'reset' ? 'Resetting…' : 'Reset to default'}
             </button>
           </div>
         )}
@@ -385,12 +378,31 @@ function RoleDetailView({ roleId }: { roleId: string }) {
         onClose={() => setConfirmReset(false)}
         onConfirm={() => {
           setConfirmReset(false);
+          setDiscardEdits(true);
           void run('reset', () => resetRoleRights(roleId), 'Reset to default');
         }}
         variant="warning"
         title="Reset to default?"
         message={`Reset ${shown.displayName} to Gecko’s standard rights? Any rights you added will be removed and removed standard rights will be given back.`}
         confirmLabel="Reset to default"
+      />
+
+      <ConfirmDialog
+        isOpen={pendingSave !== null}
+        onClose={() => setPendingSave(null)}
+        onConfirm={() => {
+          const p = pendingSave;
+          setPendingSave(null);
+          if (p) void run(p.what, () => saveRolePermissions(roleId, p.payload), p.said);
+        }}
+        variant={pendingSave && locksMeOut(pendingSave.removed) ? 'danger' : 'warning'}
+        title={pendingSave?.removed.length === 1 ? 'Remove 1 right?' : `Remove ${pendingSave?.removed.length ?? 0} rights?`}
+        message={`Everyone holding ${shown.displayName} loses ${pendingSave?.removed.length === 1 ? 'this right' : 'these rights'}: ${
+          (pendingSave?.removed ?? []).map(nameOf).join(', ')}.`}
+        confirmLabel="Remove and save"
+        consequences={pendingSave && locksMeOut(pendingSave.removed)
+          ? ['You hold this role yourself: without “Create and assign roles” you will not be able to open this screen again.']
+          : undefined}
       />
     </div>
   );

@@ -114,6 +114,11 @@ export interface RoleDetail extends Omit<RoleSummary, 'permissionCount' | 'userC
   /** Gecko's standard rights for this built-in role that it does not hold; empty for a custom role. */
   missingStandardRights?: string[];
   missingStandardRightsCount?: number;
+  /**
+   * Rights it holds in modules this company does not use. Kept by the server:
+   * never shown, never sent, never removed by a save or a reset.
+   */
+  hiddenPermissionCount?: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -124,6 +129,13 @@ export interface PermissionDef {
   moduleCode: string;
   displayName: string;
   description: string | null;
+  /**
+   * The module's display name and its place in the list ("Terminal Operating
+   * System", 10). Sent since hotfix/mgmt-reports-roles 033bc26; an older API
+   * leaves them out and the screen names modules itself (MODULE_NAMES).
+   */
+  moduleName?: string | null;
+  moduleSortOrder?: number | null;
 }
 
 /** A pending invitation — how Gecko adds a user who has an e-mail. */
@@ -355,32 +367,72 @@ export function moduleName(code: string): string {
   return MODULE_NAMES[code] ?? (code.charAt(0) + code.slice(1).toLowerCase());
 }
 
-/** The rights of one module, in the order a person reads them. */
+/** The rights of one section of the panel, in the order a person reads them. */
 export interface PermissionGroup {
+  /** The section: a module, or ADMIN / the management reports lifted out of theirs. */
   moduleCode: string;
   name: string;
+  /**
+   * The module filter's choice this section belongs to. The management reports
+   * follow Terminal operations; Administration is a choice of its own, since
+   * the API files its rights under Notification (see moduleOf).
+   */
+  filterCode: string;
   permissions: PermissionDef[];
 }
 
-/** Group the catalogue for the matrix, modules in a fixed, sensible order. */
+/** A choice in the module filter, in the order of the sections. */
+export interface ModuleChoice { code: string; name: string }
+
+const filterCodeOf = (section: string) => section === MGMT_REPORT_GROUP ? 'TOS' : section;
+
+/**
+ * GROUP THE CATALOGUE INTO THE PANEL'S SECTIONS.
+ *
+ * An API that sends `moduleSortOrder` / `moduleName` (hotfix/mgmt-reports-roles)
+ * decides the order and the names: sections follow the lowest sort order of
+ * their rights, so the management reports sit right after Terminal operations.
+ * Administration always comes first: it is what this screen is for. An older
+ * API sends neither, and the fixed order and names above apply.
+ */
 export function groupPermissions(permissions: PermissionDef[]): PermissionGroup[] {
-  const order = Object.keys(MODULE_NAMES);
-  const by = new Map<string, PermissionDef[]>();
+  const fixed = Object.keys(MODULE_NAMES);
+  const by = new Map<string, { perms: PermissionDef[]; sort: number; apiName: string | null }>();
   for (const p of permissions) {
     const m = moduleOf(p);
-    const list = by.get(m);
-    if (list) list.push(p); else by.set(m, [p]);
+    const sort = p.moduleSortOrder ?? Number.MAX_SAFE_INTEGER;
+    const g = by.get(m);
+    if (g) { g.perms.push(p); g.sort = Math.min(g.sort, sort); }
+    else by.set(m, { perms: [p], sort, apiName: m === p.moduleCode ? (p.moduleName ?? null) : null });
   }
+  const tosName = permissions.find(p => p.moduleCode === 'TOS')?.moduleName;
+  const nameOf = (code: string, apiName: string | null) =>
+    code === MGMT_REPORT_GROUP && tosName ? `${tosName} · Management Reports`
+      : apiName ?? moduleName(code);
+  const rank = (code: string, sort: number) => {
+    if (code === 'ADMIN') return -1;
+    if (sort !== Number.MAX_SAFE_INTEGER) return sort + (code === MGMT_REPORT_GROUP ? 0.5 : 0);
+    const i = fixed.indexOf(code);
+    return i === -1 ? 1e9 : i;
+  };
   return [...by.entries()]
-    .sort((a, b) => {
-      const ai = order.indexOf(a[0]), bi = order.indexOf(b[0]);
-      return (ai === -1 ? 99 : ai) - (bi === -1 ? 99 : bi) || a[0].localeCompare(b[0]);
-    })
-    .map(([moduleCode, perms]) => ({
+    .sort((x, y) => rank(x[0], x[1].sort) - rank(y[0], y[1].sort) || x[0].localeCompare(y[0]))
+    .map(([moduleCode, g]) => ({
       moduleCode,
-      name: moduleName(moduleCode),
-      permissions: [...perms].sort((a, b) => a.permissionCode.localeCompare(b.permissionCode)),
+      name: nameOf(moduleCode, g.apiName),
+      filterCode: filterCodeOf(moduleCode),
+      permissions: [...g.perms].sort((a, b) => a.permissionCode.localeCompare(b.permissionCode)),
     }));
+}
+
+/** The module filter's choices: one per filter code, named by its first section. */
+export function moduleChoices(groups: PermissionGroup[]): ModuleChoice[] {
+  const out: ModuleChoice[] = [];
+  for (const g of groups) {
+    if (out.some(c => c.code === g.filterCode)) continue;
+    out.push({ code: g.filterCode, name: g.moduleCode === MGMT_REPORT_GROUP ? moduleName('TOS') : g.name });
+  }
+  return out;
 }
 
 /**

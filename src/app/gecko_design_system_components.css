@@ -12724,6 +12724,66 @@ th.gecko-cell-tight {
   margin-bottom: 4px;
   border-bottom: 1px solid var(--gecko-border);
 }
+/* ── Rights panel: collapsible sections, search, module filter, a Save per
+   section (owner, 2026-12-10). A closed section is just its header line. ── */
+.gecko-rights-group-head:last-child { border-bottom: 0; padding-bottom: 0; margin-bottom: 0; }
+.gecko-rights-group-head { align-items: center; flex-wrap: wrap; }
+.gecko-rights-group-changed { border-color: var(--gecko-primary-300); }
+.gecko-rights-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 2px;
+  border: 0;
+  background: none;
+  color: var(--gecko-text-secondary);
+  font-family: inherit;
+  cursor: pointer;
+}
+.gecko-rights-toggle:hover .gecko-eyebrow { color: var(--gecko-text-primary); }
+.gecko-rights-count { font-variant-numeric: tabular-nums; }
+.gecko-rights-diff { display: inline-flex; gap: 6px; font-weight: 600; }
+.gecko-rights-added { color: var(--gecko-success-600); font-weight: 600; }
+.gecko-rights-removed { color: var(--gecko-error-600); font-weight: 600; }
+.gecko-rights-all { align-items: center; cursor: pointer; padding-left: 4px; }
+.gecko-rights-all input { accent-color: var(--gecko-primary-600); width: 15px; height: 15px; }
+/* A tick not saved yet: green when added, struck through when taken away. */
+.gecko-check-row-added { border-color: var(--gecko-success-600); }
+.gecko-check-row-removed .gecko-check-label { text-decoration: line-through; color: var(--gecko-text-secondary); }
+.gecko-rights-tools { gap: 10px; align-items: center; flex-wrap: wrap; }
+.gecko-rights-search { position: relative; flex: 1 1 220px; max-width: 340px; }
+.gecko-rights-search .gecko-input { padding-left: 28px; width: 100%; }
+.gecko-rights-search-icon {
+  position: absolute;
+  left: 9px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--gecko-text-secondary);
+  pointer-events: none;
+}
+.gecko-rights-granted { align-items: center; }
+/* The module filter: chips on a wide screen, a select on a narrow one. */
+.gecko-rights-modules-select { display: none; }
+@media (max-width: 720px) {
+  .gecko-rights-modules { display: none; }
+  .gecko-rights-modules-select { display: block; }
+}
+.gecko-rights-none { padding: 16px; text-align: center; }
+/* Several sections changed: one bar to save them all, kept in view. */
+.gecko-rights-savebar {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  gap: 8px;
+  align-items: center;
+  padding: 10px 14px;
+  border: 1px solid var(--gecko-primary-300);
+  border-radius: var(--gecko-radius-md);
+  background: var(--gecko-bg-surface);
+  box-shadow: var(--gecko-shadow-md);
+  font-size: var(--gecko-text-sm);
+}
+
 /* In the new-role dialog the whole catalogue is on screen at once; the modal
    must not grow taller than the window, so the rights scroll inside it. */
 .gecko-rights-scroll {

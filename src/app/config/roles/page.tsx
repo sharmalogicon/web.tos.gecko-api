@@ -12,9 +12,10 @@ import { TableSkeleton } from '@/components/ui/TableSkeleton';
 import { ApiError } from '@/lib/api/problem';
 import {
   createRole, roleCodeIssue, useAdminRights, usePermissions, useRoles,
-  groupPermissions, type RoleSummary,
+  type RoleSummary,
 } from '@/lib/api/admin-users';
 import { CustomisedBadge } from './_components/CustomisedBadge';
+import { RightsPanel } from './_components/RightsPanel';
 
 /**
  * THE ROLES THIS TENANT HAS, AND HOW MANY PEOPLE HOLD EACH.
@@ -150,15 +151,6 @@ function NewRole({ onClose, onMade }: { onClose: () => void; onMade: () => void 
 
   const codeProblem = code ? roleCodeIssue(code) : null;
   const ready = !codeProblem && !!code.trim() && !!name.trim() && picked.length > 0;
-  const groups = groupPermissions(permissions);
-
-  const toggle = (permissionCode: string) =>
-    setPicked(p => p.includes(permissionCode) ? p.filter(x => x !== permissionCode) : [...p, permissionCode]);
-
-  const toggleGroup = (codes: string[]) =>
-    setPicked(p => codes.every(c => p.includes(c))
-      ? p.filter(x => !codes.includes(x))
-      : [...new Set([...p, ...codes])]);
 
   const make = async () => {
     setBusy(true);
@@ -175,7 +167,11 @@ function NewRole({ onClose, onMade }: { onClose: () => void; onMade: () => void 
       onClose();
       router.push(`/config/roles/${encodeURIComponent(made.roleId)}`);
     } catch (e) {
-      setFailure(e instanceof ApiError ? e : new ApiError(0, 'Could not reach the Gecko API.'));
+      const err = e instanceof ApiError ? e : new ApiError(0, 'Could not reach the Gecko API.');
+      setFailure(err);
+      // A refused right ("Not available to this tenant: …") is said where people look.
+      const rights = err.forField('permissions');
+      if (rights) toast({ variant: 'danger', title: err.title, message: rights });
       setBusy(false);
     }
   };
@@ -219,39 +215,11 @@ function NewRole({ onClose, onMade }: { onClose: () => void; onMade: () => void 
           <div className="gecko-cell-meta">{picked.length} of {permissions.length} chosen</div>
         </div>
 
-        {loading && permissions.length === 0
-          ? <div className="gecko-cell-meta">Reading the rights…</div>
-          : (
-            <div className="gecko-stack gecko-stack-sm gecko-rights-scroll">
-              {groups.map(g => {
-                const codes = g.permissions.map(p => p.permissionCode);
-                const all = codes.every(c => picked.includes(c));
-                return (
-                  <section key={g.moduleCode} className="gecko-rights-group">
-                    <div className="gecko-row gecko-rights-group-head">
-                      <span className="gecko-eyebrow gecko-flex-1">{g.name}</span>
-                      <button type="button" className="gecko-btn gecko-btn-ghost gecko-btn-sm"
-                        disabled={busy} onClick={() => toggleGroup(codes)}>
-                        {all ? 'None' : 'All'}
-                      </button>
-                    </div>
-                    <div className="gecko-check-list">
-                      {g.permissions.map(p => (
-                        <label key={p.permissionCode}
-                          className={`gecko-check-row${picked.includes(p.permissionCode) ? ' gecko-check-row-on' : ''}`}
-                          title={p.description ?? undefined}>
-                          <input type="checkbox" checked={picked.includes(p.permissionCode)} disabled={busy}
-                            onChange={() => toggle(p.permissionCode)} />
-                          <span className="gecko-check-label">{p.displayName}</span>
-                          <span className="gecko-cell-meta gecko-text-mono">{p.permissionCode}</span>
-                        </label>
-                      ))}
-                    </div>
-                  </section>
-                );
-              })}
-            </div>
-          )}
+        <RightsPanel permissions={permissions} loading={loading} picked={picked} busy={busy}
+          onChange={setPicked} scroll />
+        {failure?.forField('permissions') && (
+          <span className="gecko-field-error">{failure.forField('permissions')}</span>
+        )}
       </div>
     </Modal>
   );
