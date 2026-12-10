@@ -12807,6 +12807,19 @@ th.gecko-cell-tight {
    that hold its details and its rights. */
 .gecko-role-title-row { gap: 10px; flex-wrap: wrap; align-items: center; }
 .gecko-role-card { padding: 16px 18px; }
+/* Editable built-in roles (2026-12-09): the Owner role's one-line note, and
+   the "N standard rights not granted" notice with its list, one Grant a row. */
+.gecko-role-note { gap: 6px; align-items: center; }
+.gecko-role-missing .gecko-row-between { gap: 12px; align-items: center; }
+.gecko-role-missing-list {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: var(--gecko-text-sm);
+}
 .gecko-back-link { gap: 6px; font-size: var(--gecko-text-sm); align-items: center; }
 
 

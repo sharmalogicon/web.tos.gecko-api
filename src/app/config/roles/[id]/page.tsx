@@ -11,10 +11,14 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { ApiError } from '@/lib/api/problem';
 import { useApi } from '@/lib/api/use-api';
 import {
-  deleteRole, groupPermissions, rolePath, saveRole, saveRolePermissions,
+  deleteRole, groupPermissions, resetRoleRights, rightsEditable, rolePath, saveRole, saveRolePermissions,
   useAdminRights, usePermissions, useRoles,
   type RoleDetail,
 } from '@/lib/api/admin-users';
+import { CustomisedBadge } from '../_components/CustomisedBadge';
+
+/** Writes whose refusal (409 Owner, 400 a right you do not hold) is told in a toast. */
+const TOASTED = new Set(['rights', 'reset', 'grant']);
 
 /**
  * ONE ROLE, AND THE RIGHTS IT CARRIES.
@@ -27,10 +31,15 @@ import {
  * to nothing was the worst kind of wrong: it looked like the right had been
  * given.
  *
- * A SYSTEM ROLE SHOWS THE SAME LIST, READ ONLY. Gecko's screens are built on
- * what those roles hold, so they can be renamed and nothing more — the
- * checkboxes are disabled rather than hidden, because "GATE_CLERK can see the
- * gate" is exactly what an administrator came here to check.
+ * A BUILT-IN ROLE'S RIGHTS MAY BE CHANGED, EXCEPT OWNER'S (2026-12-09,
+ * feat/editable-builtin-roles). The API says which with `rightsEditable`; the
+ * Owner role keeps its list read only, checkboxes disabled rather than hidden,
+ * because "Owner can manage roles" is what an administrator comes to check.
+ * A built-in role changed since its last reset is "Customised", and "Reset to
+ * default" gives back Gecko's standard set. Standard rights it lacks are
+ * listed above the panel, each with a Grant.
+ *
+ * A built-in role still cannot be deleted or made inactive.
  */
 export default function RoleDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -57,9 +66,14 @@ function RoleDetailView({ roleId }: { roleId: string }) {
   const [failure, setFailure] = useState<ApiError | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [showMissing, setShowMissing] = useState(false);
 
   const shown = live ?? role.data;
+  /** Built in: cannot be deleted or deactivated. */
   const locked = !!shown?.isSystem;
+  /** Its rights cannot be changed: the Owner role (or any built-in one on an older API). */
+  const rightsLocked = !!shown && !rightsEditable(shown);
 
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
@@ -72,7 +86,8 @@ function RoleDetailView({ roleId }: { roleId: string }) {
    * Adjusted during render for the reason given in UserDrawer: an effect
    * paints the empty form for a frame first.
    */
-  const stamp = shown ? `${shown.roleId}|${shown.updatedAt}` : null;
+  // The rights are in the stamp too: a reset need not move `updatedAt`.
+  const stamp = shown ? `${shown.roleId}|${shown.updatedAt}|${shown.permissions.join(',')}` : null;
   const [filledFrom, setFilledFrom] = useState<string | null>(null);
   if (shown && stamp !== filledFrom) {
     setFilledFrom(stamp);
@@ -90,7 +105,12 @@ function RoleDetailView({ roleId }: { roleId: string }) {
       toast({ variant: 'success', title: said, message: shown?.displayName ?? '' });
       reloadRoles();
     } catch (e) {
-      setFailure(e instanceof ApiError ? e : new ApiError(0, 'Could not reach the Gecko API.'));
+      const err = e instanceof ApiError ? e : new ApiError(0, 'Could not reach the Gecko API.');
+      if (TOASTED.has(what)) {
+        toast({ variant: 'danger', title: err.title, message: err.forField('permissions') ?? err.detail ?? '' });
+      } else {
+        setFailure(err);
+      }
     } finally {
       setBusy(null);
     }
@@ -129,6 +149,12 @@ function RoleDetailView({ roleId }: { roleId: string }) {
   }
 
   const groups = groupPermissions(permissions);
+  const missing = shown.missingStandardRights ?? [];
+  const missingCount = shown.missingStandardRightsCount ?? missing.length;
+  const nameOf = (code: string) => permissions.find(p => p.permissionCode === code)?.displayName ?? code;
+  /** Built in and not Owner; worth pressing only when it would change something. */
+  const resettable = locked && !rightsLocked;
+  const resetUseful = !!shown.rightsCustomised || missingCount > 0;
   const detailsDirty = name !== shown.displayName
     || description !== (shown.description ?? '')
     || active !== shown.isActive;
@@ -154,6 +180,7 @@ function RoleDetailView({ roleId }: { roleId: string }) {
             <span className="gecko-pill gecko-pill-neutral gecko-text-mono">{shown.roleCode}</span>
             {shown.isTenantAdmin && <span className="gecko-pill gecko-pill-warning">Tenant admin</span>}
             {locked && <span className="gecko-pill gecko-pill-neutral">Built in</span>}
+            <CustomisedBadge customised={shown.rightsCustomised} at={shown.rightsCustomisedAt} />
             {!shown.isActive && <span className="gecko-pill gecko-pill-danger">Inactive</span>}
           </div>
           <p className="gecko-page-subtitle">
@@ -164,13 +191,23 @@ function RoleDetailView({ roleId }: { roleId: string }) {
 
       <ErrorBanner error={failure} />
 
-      {locked && (
+      {locked && !rightsLocked && (
         <div className="gecko-banner gecko-banner-info">
           <Icon name="info" size={15} className="gecko-banner-icon" />
           <div>
-            <strong>This is one of Gecko&rsquo;s own roles.</strong> Its rights are what the screens are built on,
-            so they are shown here but cannot be changed. You may rename it. To give a different set of rights,
-            make your own role on the <Link href="/config/roles" className="gecko-link">Roles</Link> page.
+            <strong>This is one of Gecko&rsquo;s own roles.</strong> You can change its rights; &lsquo;Reset to
+            default&rsquo; restores Gecko&rsquo;s standard set.
+          </div>
+        </div>
+      )}
+      {/* An API older than feat/editable-builtin-roles: a built-in role's rights are fixed there. */}
+      {locked && rightsLocked && shown.rightsEditable === undefined && (
+        <div className="gecko-banner gecko-banner-info">
+          <Icon name="info" size={15} className="gecko-banner-icon" />
+          <div>
+            <strong>This is one of Gecko&rsquo;s own roles.</strong> Its rights are shown here but cannot be
+            changed yet. You may rename it, or make your own role on
+            the <Link href="/config/roles" className="gecko-link">Roles</Link> page.
           </div>
         </div>
       )}
@@ -216,6 +253,46 @@ function RoleDetailView({ roleId }: { roleId: string }) {
           <div className="gecko-cell-meta">{picked.length} of {permissions.length} given</div>
         </div>
 
+        {rightsLocked && shown.rightsEditable === false && (
+          <div className="gecko-cell-meta gecko-row gecko-role-note">
+            <Icon name="lock" size={12} /> Owner always has all rights needed to manage users and roles.
+          </div>
+        )}
+
+        {missingCount > 0 && (
+          <div className="gecko-banner gecko-banner-warning gecko-role-missing">
+            <Icon name="alertTriangle" size={15} className="gecko-banner-icon" />
+            <div className="gecko-flex-1">
+              <div className="gecko-row gecko-row-between">
+                <strong>{missingCount} standard right{missingCount === 1 ? '' : 's'} not granted</strong>
+                <button type="button" className="gecko-btn gecko-btn-ghost gecko-btn-sm" aria-expanded={showMissing}
+                  onClick={() => setShowMissing(v => !v)}>
+                  {showMissing ? 'Hide' : 'Show'} <Icon name={showMissing ? 'chevronUp' : 'chevronDown'} size={12} />
+                </button>
+              </div>
+              {showMissing && (
+                <ul className="gecko-role-missing-list">
+                  {missing.map(code => (
+                    <li key={code} className="gecko-row gecko-row-between">
+                      <span>
+                        {nameOf(code)} <span className="gecko-cell-meta gecko-text-mono">{code}</span>
+                      </span>
+                      {!rightsLocked && (
+                        <button type="button" className="gecko-btn gecko-btn-outline gecko-btn-sm"
+                          disabled={busy !== null}
+                          onClick={() => void run('grant',
+                            () => saveRolePermissions(roleId, [...new Set([...picked, code])]), 'Right granted')}>
+                          {busy === 'grant' ? 'Granting…' : 'Grant'}
+                        </button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+        )}
+
         {loadingPerms && permissions.length === 0 ? (
           <div className="gecko-cell-meta">Reading the rights…</div>
         ) : (
@@ -228,9 +305,9 @@ function RoleDetailView({ roleId }: { roleId: string }) {
                   <div className="gecko-row gecko-rights-group-head">
                     <span className="gecko-eyebrow gecko-flex-1">{g.name}</span>
                     <span className="gecko-cell-meta">{on} of {codes.length}</span>
-                    {!locked && (
+                    {!rightsLocked && (
                       <button type="button" className="gecko-btn gecko-btn-ghost gecko-btn-sm"
-                        disabled={busy === 'rights'} onClick={() => toggleGroup(codes)}>
+                        disabled={busy !== null} onClick={() => toggleGroup(codes)}>
                         {on === codes.length ? 'None' : 'All'}
                       </button>
                     )}
@@ -238,10 +315,10 @@ function RoleDetailView({ roleId }: { roleId: string }) {
                   <div className="gecko-check-list">
                     {g.permissions.map(p => (
                       <label key={p.permissionCode}
-                        className={`gecko-check-row${picked.includes(p.permissionCode) ? ' gecko-check-row-on' : ''}${locked ? ' gecko-check-row-locked' : ''}`}
-                        title={p.description ?? (locked ? 'System role' : undefined) ?? undefined}>
+                        className={`gecko-check-row${picked.includes(p.permissionCode) ? ' gecko-check-row-on' : ''}${rightsLocked ? ' gecko-check-row-locked' : ''}`}
+                        title={p.description ?? (rightsLocked ? 'Fixed on this role' : undefined) ?? undefined}>
                         <input type="checkbox" checked={picked.includes(p.permissionCode)}
-                          disabled={locked || busy === 'rights'}
+                          disabled={rightsLocked || busy !== null}
                           onChange={() => toggle(p.permissionCode)} />
                         <span className="gecko-check-label">{p.displayName}</span>
                         <span className="gecko-cell-meta gecko-text-mono">{p.permissionCode}</span>
@@ -254,14 +331,25 @@ function RoleDetailView({ roleId }: { roleId: string }) {
           </div>
         )}
 
-        {!locked && (
+        {!rightsLocked && (
           <div className="gecko-row gecko-row-right">
+            {resettable && (
+              <>
+                <button className="gecko-btn gecko-btn-outline gecko-btn-sm"
+                  disabled={!resetUseful || busy !== null}
+                  title={resetUseful ? undefined : 'This role already holds exactly Gecko’s standard rights.'}
+                  onClick={() => setConfirmReset(true)}>
+                  <Icon name="refresh" size={13} /> {busy === 'reset' ? 'Resetting…' : 'Reset to default'}
+                </button>
+                <div className="gecko-flex-1" />
+              </>
+            )}
             {rightsDirty && (
-              <button className="gecko-btn gecko-btn-ghost gecko-btn-sm" disabled={busy === 'rights'}
+              <button className="gecko-btn gecko-btn-ghost gecko-btn-sm" disabled={busy !== null}
                 onClick={() => setPicked(shown.permissions)}>Undo</button>
             )}
             <button className="gecko-btn gecko-btn-primary gecko-btn-sm"
-              disabled={!rightsDirty || busy === 'rights'}
+              disabled={!rightsDirty || busy !== null}
               onClick={() => void run('rights', () => saveRolePermissions(roleId, picked), 'Rights saved')}>
               {busy === 'rights' ? 'Saving…' : 'Save rights'}
             </button>
@@ -290,6 +378,19 @@ function RoleDetailView({ roleId }: { roleId: string }) {
         message={`${shown.displayName} will no longer exist.`}
         confirmLabel="Delete role"
         consequences={['A role somebody still holds cannot be deleted — take it off them first.']}
+      />
+
+      <ConfirmDialog
+        isOpen={confirmReset}
+        onClose={() => setConfirmReset(false)}
+        onConfirm={() => {
+          setConfirmReset(false);
+          void run('reset', () => resetRoleRights(roleId), 'Reset to default');
+        }}
+        variant="warning"
+        title="Reset to default?"
+        message={`Reset ${shown.displayName} to Gecko’s standard rights? Any rights you added will be removed and removed standard rights will be given back.`}
+        confirmLabel="Reset to default"
       />
     </div>
   );

@@ -14,15 +14,17 @@ import {
   createRole, roleCodeIssue, useAdminRights, usePermissions, useRoles,
   groupPermissions, type RoleSummary,
 } from '@/lib/api/admin-users';
+import { CustomisedBadge } from './_components/CustomisedBadge';
 
 /**
  * THE ROLES THIS TENANT HAS, AND HOW MANY PEOPLE HOLD EACH.
  *
- * Read from `GET /api/roles`. Gecko's own roles come back `isSystem` and may
- * be renamed and nothing else — their rights are what the application is built
- * on, so letting an administrator take `tos.gate.view` off GATE_CLERK would
- * break the gate for everyone holding it, with no way back from this screen.
- * A tenant that needs a different set makes its own role instead.
+ * Read from `GET /api/roles`. Gecko's own roles come back `isSystem`. Since
+ * 2026-12-09 their rights may be changed too, except the Owner role's, which
+ * must always be able to manage users and roles. A built-in role changed since
+ * its last reset is `rightsCustomised`, and "Reset to default" on its page
+ * gives back Gecko's standard set: the way back whose absence once made the
+ * rights fixed.
  */
 export default function RolesPage() {
   const rights = useAdminRights();
@@ -98,6 +100,7 @@ function Roles() {
                 <tr key={r.roleId}>
                   <td>
                     <Link href={rolePathUi(r)} className="gecko-link gecko-cell-primary">{r.displayName}</Link>
+                    <CustomisedBadge customised={r.rightsCustomised} at={r.rightsCustomisedAt} className="gecko-locked-chip" />
                     {!r.isActive && <span className="gecko-pill gecko-pill-neutral gecko-locked-chip">Inactive</span>}
                   </td>
                   <td className="gecko-text-mono">{r.roleCode}</td>
@@ -121,8 +124,8 @@ function Roles() {
       <div className="gecko-banner gecko-banner-info">
         <Icon name="info" size={15} className="gecko-banner-icon" />
         <div>
-          <strong>Built-in roles can be renamed, but their rights are fixed.</strong> Their rights are what Gecko&rsquo;s screens
-          are built on. To give a different set, make your own role and assign that instead.
+          You can change the rights of built-in roles, except Owner. &lsquo;Reset to default&rsquo; restores
+          Gecko&rsquo;s standard set.
         </div>
       </div>
 

@@ -91,17 +91,29 @@ export interface RoleSummary {
   roleCode: string;
   displayName: string;
   description: string | null;
-  /** Gecko's own role: it may be renamed and nothing else. */
+  /** Gecko's own role: it cannot be deleted or deactivated, and comes with a standard set of rights. */
   isSystem: boolean;
   isTenantAdmin: boolean;
   isActive: boolean;
   permissionCount: number;
   userCount: number;
+  /**
+   * May its rights be changed? False only for the Owner role (the tenant
+   * admin), which must always be able to manage users and roles. Absent from
+   * an API older than feat/editable-builtin-roles: see rightsEditable() below.
+   */
+  rightsEditable?: boolean;
+  /** A built-in role whose rights were changed since it was last reset. */
+  rightsCustomised?: boolean;
+  rightsCustomisedAt?: string | null;
 }
 
 /** `GET /api/roles/{id}` — the summary plus the rights themselves. */
 export interface RoleDetail extends Omit<RoleSummary, 'permissionCount' | 'userCount'> {
   permissions: string[];
+  /** Gecko's standard rights for this built-in role that it does not hold; empty for a custom role. */
+  missingStandardRights?: string[];
+  missingStandardRightsCount?: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -254,6 +266,21 @@ export const saveRole = (roleId: string, body: { displayName: string; isActive: 
 
 export const saveRolePermissions = (roleId: string, permissions: string[]) =>
   apiSend<RoleDetail>('PUT', `${rolePath(roleId)}/permissions`, { permissions });
+
+/**
+ * MAY THIS ROLE'S RIGHTS BE CHANGED?
+ *
+ * Since feat/editable-builtin-roles the API says so itself, and only the Owner
+ * role answers false. An API without the field is the older one, where a
+ * built-in role's rights were fixed: fall back to that rule rather than offer
+ * a Save the server would refuse.
+ */
+export const rightsEditable = (r: Pick<RoleSummary, 'isSystem' | 'rightsEditable'>) =>
+  r.rightsEditable ?? !r.isSystem;
+
+/** Gecko's standard set back on a built-in role (not Owner, not a custom role: 409). */
+export const resetRoleRights = (roleId: string) =>
+  apiSend<RoleDetail>('POST', `${rolePath(roleId)}/reset`);
 
 export const deleteRole = (roleId: string) =>
   apiSend<void>('DELETE', rolePath(roleId));
