@@ -38,6 +38,15 @@ export interface WalkInOrderType {
   /** null = the charge rows decide. */
   paymentRule: string | null;
   releaseGradeCodes: string[];
+  /**
+   * The order type's Yard / Position ticks for its drop-off (owner 2026-12-11).
+   * A walk-in has no booking step for preflight to read them from, so they
+   * travel on the order type. Ticked: the box is put in the yard, so it needs
+   * its container number (no NOID) and the clerk says where it goes. Optional:
+   * absent from an API that does not send them yet, and absent means unticked.
+   */
+  requireYard?: boolean;
+  requirePosition?: boolean;
 }
 
 /** A yard box a walk-in truck may take away. */

@@ -357,6 +357,16 @@ export interface VisitPickup {
   plannedAt: string;
   gateTransactionId: string | null;
   cancelReason: string | null;
+  /**
+   * The live coupon the box goes out on (Truck-IN register, owner 2026-12-11):
+   * cash `<receiptNo>-<n>`, credit `AUTO-…`, waived `WAIVE-…`. Optional
+   * because an API before that build does not send these four.
+   */
+  couponRef?: string | null;
+  paymentChannel?: string | null;
+  /** The ISSUED receipt behind the coupon; null for credit, waived, none, or a voided receipt. */
+  receiptId?: string | null;
+  receiptNo?: string | null;
 }
 
 export const isPlanned = (p: VisitPickup) => p.status === 'PLANNED';
@@ -364,6 +374,27 @@ export const isPlanned = (p: VisitPickup) => p.status === 'PLANNED';
 /** A supervisor lets a truck leave without the box it came for (§25.4). */
 export const cancelPickup = (visitId: string, visitPickupId: string, reason: string) =>
   apiSend<void>('POST', `/api/tos/gate/visits/${visitId}/pickups/${visitPickupId}/cancel`, { reason });
+
+/**
+ * CANCEL A TRUCK-IN (Truck-IN register, owner 2026-12-11). A truck came in to
+ * pick up and will not: the server voids the cash receipt(s) behind its
+ * pick-ups, cancels the pick-ups (the boxes are free again), cancels the walk-in
+ * booking the gate raised for it, and closes the visit. Needs tos.gate.override,
+ * plus revenue.receipt.void when the truck paid in cash.
+ */
+export interface CancelTruckInResult {
+  truckVisitId: string;
+  visitNo: string;
+  cancelledContainerNos: string[];
+  voidedReceiptNos: string[];
+  cancelledOrderNos: string[];
+}
+
+export const CANCEL_TRUCK_IN_REASON_MIN = 5;
+export const CANCEL_TRUCK_IN_REASON_MAX = 300;
+
+export const cancelTruckIn = (visitId: string, reason: string) =>
+  apiSend<CancelTruckInResult>('POST', `/api/tos/gate/visits/${visitId}/cancel-truck-in`, { reason });
 
 export const departVisit = (visitId: string) =>
   apiSend<void>('POST', `/api/tos/gate/visits/${visitId}/depart`, {});

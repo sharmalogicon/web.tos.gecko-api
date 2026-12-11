@@ -223,6 +223,9 @@ const NAV: NavModule[] = [
       { id: 'container-inquiry', label: 'Container Inquiry', path: '/units/container-inquiry' },
       { id: 'eir-in', label: 'Gate In (EIR)', path: '/gate/eir-in' },
       { id: 'eir-out', label: 'Gate Out (EIR)', path: '/gate/eir-out' },
+      // Trucks in to pick up a box: reprint their papers, delete a truck-in that
+      // will not go ahead (owner 2026-12-11). The list answers 403 without gate view.
+      { id: 'truck-in-register', label: 'Truck-IN Register', path: '/gate/truck-in-register', needsPermission: 'tos.gate.view' },
       { id: 'eir-in-register', label: 'EIR-In Register', path: '/gate/eir-in-register' },
       { id: 'eir-out-register', label: 'EIR-Out Register', path: '/gate/eir-out-register' },
       { id: 'container-status', label: 'Container Status Update', path: '/gate/container-status' },

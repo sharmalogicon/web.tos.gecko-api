@@ -22,6 +22,7 @@ import type {
 } from '@/lib/api/tos';
 import type { TripDamage, TripRowResult, VasOption } from '@/lib/api/gate-trips';
 import { directionOfTrip, numberOrNull, requiredGateFields, textOrNull } from '@/lib/api/tos';
+import type { WalkInOrderType } from '@/lib/api/walk-in';
 import { formatDateTime, formatDayMonth, formatDayMonthTime } from '@/lib/format';
 import type { TripRow } from '@/lib/api/gate-trips';
 import type { ApiError } from '@/lib/api/problem';
@@ -528,7 +529,14 @@ export const boxLooksRight = (value: string) => CONTAINER_PATTERN.test(normalise
  * the only thing that puts `positionText` on this list, and a block, a typed
  * location or a picked stack all satisfy it.
  */
-export function requiredFor(move: MoveDraft): string[] {
+export function requiredFor(move: MoveDraft, walkIn?: WalkInOrderType | null): string[] {
+  const step = move.known?.nextStep ?? null;
+  // A walk-in drop-off has no booking step to read the ticks from: they come on
+  // its order type (owner 2026-12-11). A step the preflight did send still wins.
+  const ticks = move.isWalkIn && move.trip === 'DROP_OFF_CONT' && walkIn
+    ? { requireYard: step?.requireYard ?? walkIn.requireYard ?? false,
+        requirePosition: step?.requirePosition ?? walkIn.requirePosition ?? false }
+    : null;
   const fields = requiredGateFields(
     move.trip,
     // Preflight is the authority once it has answered; before that the box the
@@ -537,7 +545,7 @@ export function requiredFor(move: MoveDraft): string[] {
     (move.known?.booking?.directionCode ?? move.bookingTypeCode) === 'EXPORT',
     // The order type's own rules for this step. Null until preflight answers,
     // and null means nothing is demanded — there is no rule to read yet.
-    move.known?.nextStep ?? null,
+    ticks ? { ...(step ?? {}), ...ticks } as NonNullable<typeof step> : step,
   );
   /**
    * WHERE THE BOX GOES, HOWEVER THIS DEPOT SAYS IT.
@@ -581,15 +589,19 @@ export const onBooking = (m: MoveDraft): boolean =>
  * Only a drop-off: a pick-up names a box that is standing in the yard, so it
  * always has one, and a booked box takes its number from the booking.
  */
-export const mayMintNumber = (m: MoveDraft) => m.isWalkIn && m.trip === 'DROP_OFF_CONT';
+export const mayMintNumber = (m: MoveDraft, walkIn?: WalkInOrderType | null) =>
+  m.isWalkIn && m.trip === 'DROP_OFF_CONT'
+  // Owner 2026-12-11: a box the order type puts in a yard position names its
+  // number. NOID stays only for an order type that ticks neither Yard nor Position.
+  && !walkIn?.requireYard && !walkIn?.requirePosition;
 
 /** A row is ready when it has a plausible box and whatever the server demands. */
-export function rowIssues(move: MoveDraft): string[] {
+export function rowIssues(move: MoveDraft, walkIn?: WalkInOrderType | null): string[] {
   const issues: string[] = [];
   if (!move.containerNo.trim()) {
     // Blank is allowed here, but then nothing can be read off a registry entry
     // that does not exist: the API requires the line and the type instead.
-    if (!mayMintNumber(move)) {
+    if (!mayMintNumber(move, walkIn)) {
       issues.push('Container number');
       return issues;
     }
@@ -605,7 +617,7 @@ export function rowIssues(move: MoveDraft): string[] {
    * that same hard-coded rule, so nothing changed for a depot that has not set
    * one.
    */
-  for (const field of requiredFor(move)) {
+  for (const field of requiredFor(move, walkIn)) {
     /**
      * A POSITION THE ORDER TYPE REALLY DEMANDS is satisfied by anything that
      * says where the box went: a typed location, a picked stack, or a block.

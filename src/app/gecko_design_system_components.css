@@ -13486,3 +13486,62 @@ th.gecko-cell-tight {
 .gecko-mgmt-drill .gecko-table th,
 .gecko-mgmt-drill .gecko-table td { white-space: normal; word-break: break-word; }
 .gecko-mgmt-drill-skeleton { height: 240px; }
+
+/* Gate Out reprints (UI_PROMPT_GATE_OUT_REPRINTS): truck-in form, receipt and
+   coupon slip for a truck still in the yard, beside the visit badge. */
+.gecko-gateout-head-right { justify-content: flex-end; }
+.gecko-gateout-reprints { align-items: center; }
+/* One receipt: the main part prints it, the chevron offers the coupon slip. */
+.gecko-gateout-split > .gecko-btn:first-child { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.gecko-gateout-split > .gecko-gateout-split-chevron {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  margin-left: -1px;
+  padding-left: 6px;
+  padding-right: 6px;
+}
+/* A pick-up billed to an account: nothing to reprint, so a label, not a link. */
+.gecko-gateout-credit {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--gecko-bg-subtle);
+  color: var(--gecko-text-tertiary);
+  font-size: var(--gecko-text-xs);
+  font-weight: 600;
+}
+
+/* Truck-IN register (UI_PROMPT_TRUCK_IN_REGISTER, owner 2026-12-11): trucks in to pick up a box. */
+.gecko-truckin-page { max-width: var(--gecko-container-max); margin: 0 auto; padding-bottom: 60px; }
+.gecko-truckin-filters { align-items: flex-end; }
+.gecko-truckin-search { flex: 1 1 260px; }
+.gecko-truckin-table-card { padding: 0; overflow: auto; }
+.gecko-truckin-table td { vertical-align: top; }
+.gecko-truckin-nowrap { white-space: nowrap; }
+.gecko-truckin-plate { font-weight: 600; }
+/* One line per pick-up, so the container, booking and payment of a box sit level across the row. */
+.gecko-truckin-line { min-height: 20px; line-height: 20px; white-space: nowrap; }
+.gecko-truckin-actions { width: 1%; text-align: right; }
+.gecko-truckin-menu { min-width: 230px; }
+.gecko-truckin-chip {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--gecko-bg-subtle);
+  color: var(--gecko-text-tertiary);
+  font-size: var(--gecko-text-xs);
+  font-weight: 600;
+}
+/* How long a truck has waited: amber after 2 h, red after 4 h. */
+.gecko-truckin-wait { font-weight: 600; font-variant-numeric: tabular-nums; }
+.gecko-truckin-wait-ok { color: var(--gecko-text-secondary); }
+.gecko-truckin-wait-long { color: var(--gecko-warning-700); }
+.gecko-truckin-wait-late { color: var(--gecko-error-700); }
+.gecko-truckin-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 8px 16px;
+  margin: 0;
+}
+.gecko-truckin-facts dt { color: var(--gecko-text-secondary); font-size: var(--gecko-text-sm); }
+.gecko-truckin-facts dd { margin: 0; }
+.gecko-truckin-confirm { margin: 0; }
+.gecko-truckin-boxes { margin: 4px 0 0; padding-left: 18px; }

@@ -55,6 +55,7 @@ export const LIVE_PATHS: readonly string[] = [
   '/bookings/new-sept',
   '/gate/eir-out',               // the gate-out form, /gate/eir-out/[id] detail
   '/gate/eir-out-register',      // the register of past gate-outs
+  '/gate/truck-in-register',     // trucks in to pick up: reprints, delete a truck-in (owner 2026-12-11)
   '/gate/holds',                 // holds board: active, released history, release
   '/gate/reefer-ops',            // reefer plug log, /new plug-in
   '/gate/yard-view',             // yard fill, areas, stock by type / customer / dwell

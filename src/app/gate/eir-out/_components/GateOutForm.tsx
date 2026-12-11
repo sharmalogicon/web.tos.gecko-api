@@ -28,6 +28,9 @@ import {
 } from './gate-out-draft';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
 import { AuditLogSection } from '@/components/audit/AuditLogSection';
+import { WINDOW_PERMISSIONS } from '@/lib/api/window';
+import { truckReceipts, useGateOutReceipts } from './gate-out-receipts';
+import { GateOutReprints, RowCouponLink } from './GateOutReprints';
 
 /**
  * GATE OUT — the truck in front of the clerk, and what it came to collect.
@@ -55,6 +58,9 @@ export function GateOutForm() {
   /** Digging a box out is the yard's job, not the gate's (yard map Phase 3). */
   const canMoveYard = canAt(YARD_MANAGE, branchId);
   const { conditions } = useConditions();
+  /** Reprints for a truck still in the yard: its receipts, read off each pick-up's coupon. */
+  const paid = useGateOutReceipts(branchId, canAt(WINDOW_PERMISSIONS.collect, branchId));
+  const { reset: resetPaid, resolve: resolvePaid, learn: learnPaid } = paid;
 
   const [truck, setTruck] = useState<GateOutTruck>(blankGateOutTruck);
   const [rows, setRows] = useState<ReleaseRow[]>([]);
@@ -113,17 +119,20 @@ export function GateOutForm() {
     setResult(null);
     setError(null);
     setIdempotencyKey(null);
+    resetPaid();
     setLoadingVisit(true);
     try {
       const visit = await apiGet<TruckVisit & { pickups?: VisitPickup[] }>(
         `/api/tos/gate/visits/${v.truckVisitId}`);
-      setRows((visit.pickups ?? []).filter(isPlanned).map(rowFor));
+      const planned = (visit.pickups ?? []).filter(isPlanned).map(rowFor);
+      setRows(planned);
+      void resolvePaid(v.truckVisitId, planned);
     } catch (e) {
       setError(e instanceof ApiError ? e : new ApiError(0, 'The truck could not be read.'));
     } finally {
       setLoadingVisit(false);
     }
-  }, []);
+  }, [resetPaid, resolvePaid]);
 
   /**
    * What the barrier makes of the box the clerk keyed.
@@ -145,10 +154,11 @@ export function GateOutForm() {
         truckVisitId: truck.truckVisitId || null,
       }));
       patchRow(key, { known: answer, looking: false, findings: answer.findings ?? [] });
+      if (truck.truckVisitId) void learnPaid(truck.truckVisitId, key, answer);
     } catch {
       patchRow(key, { looking: false, known: null });
     }
-  }, [branchId, patchRow, rows, truck.truckVisitId]);
+  }, [branchId, learnPaid, patchRow, rows, truck.truckVisitId]);
 
   /** Release every row that is ready, in one call. */
   const release = useCallback(async () => {
@@ -232,6 +242,7 @@ export function GateOutForm() {
   const clear = () => {
     setTruck(blankGateOutTruck());
     setRows([]); setResult(null); setError(null); setIdempotencyKey(null);
+    paid.reset();
   };
 
   if (!branchId) {
@@ -274,9 +285,14 @@ export function GateOutForm() {
             <div className="gecko-card-title">Truck</div>
           </div>
           {truck.visitNo && (
-            <div className="gecko-visit-chip">
-              <Icon name="truck" size={13} />
-              <span className="gecko-text-mono">{truck.visitNo}</span>
+            <div className="gecko-row gecko-gap-2 gecko-flex-wrap gecko-gateout-head-right">
+              <GateOutReprints truckVisitId={truck.truckVisitId} visitNo={truck.visitNo}
+                receipts={truckReceipts(rows, paid.byRow)} resolving={loadingVisit || paid.loading}
+                onRefresh={() => void paid.resolve(truck.truckVisitId, rows)} />
+              <div className="gecko-visit-chip">
+                <Icon name="truck" size={13} />
+                <span className="gecko-text-mono">{truck.visitNo}</span>
+              </div>
             </div>
           )}
         </div>
@@ -331,6 +347,7 @@ export function GateOutForm() {
               {rows.map(r => {
                 const done = !!r.releasedEirNo;
                 const issues = releaseIssues(r);
+                const pay = paid.byRow[r.key];
                 return (
                   <div key={r.key}
                     className={`gecko-move-card${done ? ' gecko-move-card-done' : ''}`}>
@@ -341,6 +358,11 @@ export function GateOutForm() {
                       <span className="gecko-cell-meta gecko-text-mono">{r.pickup.orderNo}</span>
                       <span className="gecko-cell-meta">{r.pickup.equipmentTypeCode}</span>
                       <div className="gecko-move-spacer" />
+                      {pay?.kind === 'cash' ? (
+                        <RowCouponLink receiptId={pay.receiptId} receiptNo={pay.receiptNo} />
+                      ) : pay?.kind === 'credit' ? (
+                        <span className="gecko-gateout-credit">Credit</span>
+                      ) : null}
                       {done ? (
                         <span className="gecko-move-eir">
                           <Icon name="shieldCheck" size={13} />

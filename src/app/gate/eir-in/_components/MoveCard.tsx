@@ -171,7 +171,9 @@ export function MoveCard({
    */
   const [slotText, setSlotText] = React.useState(move.yardSlotLabel || move.positionText);
   const mapped = locationMode === 'SLOT' && yardSlots.hasSlots;
-  const required = requiredFor(move);
+  // The walk-in's order type carries its Yard / Position ticks (no booking step to read).
+  const walkInRule = move.isWalkIn ? walkInOrderTypeFor(walkInTypes, move.trip, move.fullEmpty) : null;
+  const required = requiredFor(move, walkInRule);
   const needs = (f: string) => required.includes(f);
 
   /**
@@ -258,7 +260,7 @@ export function MoveCard({
   /** The yard refused this slot on a rule, and invited an override. */
   const slotOverride = locationMode === 'SLOT' && needsSlotOverride(move, slotRefused);
 
-  const issues = rowIssues(move);
+  const issues = rowIssues(move, walkInRule);
   /**
    * TIME RUNS ONE WAY FOR A BOX. Separate from `issues` because it is not a
    * blank field to fill in — the clerk fixes it on the truck's clock, above,
@@ -283,7 +285,7 @@ export function MoveCard({
    * walk-in DROP-OFF only (API 2026-10-18) — a pick-up names a box already in
    * the yard, and a booked box takes its number from the booking.
    */
-  const canMint = mayMintNumber(move);
+  const canMint = mayMintNumber(move, walkInRule);
   const willMint = canMint && !move.containerNo.trim();
 
   // ── walk-in ────────────────────────────────────────────────────────────
