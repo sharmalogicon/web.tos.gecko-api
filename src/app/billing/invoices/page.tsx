@@ -13,29 +13,35 @@
  *
  * What June drew and the API cannot answer, so it is gone rather than faked:
  * a due date (the API carries issuedAt and the payment term, not a due date),
- * Draft / Overdue statuses (an invoice is issued at once and final), and the
- * batch print. See docs/STATEMENT_CHARGE_EDIT_FOR_API.md §7.
+ * Draft / Overdue statuses (an invoice is issued at once and never edited), and
+ * the batch print. One raised by mistake is deleted (voided) from its row menu. See docs/STATEMENT_CHARGE_EDIT_FOR_API.md §7.
  */
 
-import React, { Suspense, useCallback, useMemo, useState } from 'react';
+import React, { Suspense, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { Icon } from '@/components/ui/Icon';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { FilterPopover, type FilterField } from '@/components/ui/FilterPopover';
 import { usePagination, TablePagination } from '@/components/ui/TablePagination';
+import { RowMenu } from '@/components/ui/RowMenu';
 import { TableSkeleton } from '@/components/ui/TableSkeleton';
+import { useToast } from '@/components/ui/Toast';
 import { useApi } from '@/lib/api/use-api';
 import { useFacility } from '@/lib/api/facility';
 import { useSession } from '@/lib/auth/session';
 import { saveBlob } from '@/lib/api/client';
+import { openPdf } from '@/lib/api/open-pdf';
+import { ApiError } from '@/lib/api/problem';
 import { toCsv } from '@/lib/api/reports';
 import { amount } from '@/lib/api/charges';
 import {
-  INVOICE_PERMISSIONS, INVOICE_STATUS, invoicesPath,
+  INVOICE_PERMISSIONS, INVOICE_STATUS, invoicePath, invoicesPath, isVoided, voidedInvoiceText,
   type InvoiceSummary,
 } from '@/lib/api/invoices';
 import { REVENUE_LOOKUPS_PATH, type RevenueLookups } from '@/lib/api/revenue';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
+import { VoidInvoiceModal } from '../_components/VoidInvoiceModal';
 
 interface Page { items: InvoiceSummary[]; page: number; pageSize: number; totalCount: number; totalPages: number }
 
@@ -49,7 +55,9 @@ export default function InvoicesPage() {
 
 function Invoices() {
   const { branch } = useFacility();
-  const { user } = useSession();
+  const { user, canAt } = useSession();
+  const { toast } = useToast();
+  const router = useRouter();
   const mayView = (user?.permissions ?? []).includes(INVOICE_PERMISSIONS.view);
 
   const [filters, setFilters] = useState<Record<string, string>>({ query: '', payerCode: '', orderNo: '', status: '', billTo: '' });
@@ -60,45 +68,49 @@ function Invoices() {
    * `billTo` is a soft reference to lookup.bill_to_role, so the options come
    * from GET /api/revenue/lookups rather than a list written here — a tenant
    * that adds a role gets it without a release.
+   *
+   * The lookup's name is a whole sentence ("Customer — the shipper or consignee
+   * paying for its own box") and ran over the next columns. The badge reads the
+   * code as a word, and the sentence is its tooltip.
    */
   const lookups = useApi<RevenueLookups>(REVENUE_LOOKUPS_PATH);
   const billToRoles = useMemo(() => lookups.data?.billToRoles ?? [], [lookups.data]);
-  const billToLabel = useCallback(
-    (code: string) => billToRoles.find(r => r.code === code)?.name ?? code.replace(/_/g, ' ').toLowerCase(),
-    [billToRoles]);
+  const billToLabel = (code: string) => {
+    const words = code.replace(/_/g, ' ').toLowerCase();
+    return words.charAt(0).toUpperCase() + words.slice(1);
+  };
+  const billToDescription = (code: string) => billToRoles.find(r => r.code === code)?.name;
   const [sortBy, setSortBy] = useState('issued_desc');
 
   const path = useMemo(
     () => invoicesPath({ search: filters.query, payerCode: filters.payerCode, orderNo: filters.orderNo,
-      billTo: filters.billTo },
+      billTo: filters.billTo, status: filters.status },
       branch?.branchId ?? '', 1, 200),
-    [filters.query, filters.payerCode, filters.orderNo, filters.billTo, branch?.branchId]);
+    [filters.query, filters.payerCode, filters.orderNo, filters.billTo, filters.status, branch?.branchId]);
 
   const { data, error, loading, reload } = useApi<Page>(mayView ? path : null);
   const invoices = useMemo(() => data?.items ?? [], [data]);
 
   const rows = useMemo(() => {
-    const out = invoices.filter(i => !filters.status || i.status === filters.status);
     const by: Record<string, (a: InvoiceSummary, b: InvoiceSummary) => number> = {
       issued_desc: (a, b) => b.issuedAt.localeCompare(a.issuedAt),
       issued_asc: (a, b) => a.issuedAt.localeCompare(b.issuedAt),
       total_desc: (a, b) => b.total - a.total,
       payer: (a, b) => (a.payerName ?? '').localeCompare(b.payerName ?? ''),
     };
-    return [...out].sort(by[sortBy] ?? by.issued_desc);
-  }, [invoices, filters.status, sortBy]);
+    return [...invoices].sort(by[sortBy] ?? by.issued_desc);
+  }, [invoices, sortBy]);
 
   const page = usePagination(rows, 25);
-  const shownTotal = rows.reduce((n, i) => n + i.total, 0);
+  // A deleted invoice is money nobody owes.
+  const shownTotal = rows.reduce((n, i) => (isVoided(i) ? n : n + i.total), 0);
   const currency = invoices[0]?.currencyCode ?? 'THB';
 
   const fields: FilterField[] = [
     { type: 'search', key: 'query', placeholder: 'Invoice no or payer…' },
     {
       type: 'select', key: 'status', label: 'Status',
-      options: [{ label: 'All', value: '' },
-        ...[...new Set(invoices.map(i => i.status))].sort()
-          .map(s => ({ label: INVOICE_STATUS[s]?.label ?? s, value: s }))],
+      options: [{ label: 'All', value: '' }, { label: 'Issued', value: 'ISSUED' }, { label: 'Deleted', value: 'VOIDED' }],
     },
     {
       type: 'select', key: 'payerCode', label: 'Payer',
@@ -110,10 +122,24 @@ function Invoices() {
   ];
 
   const exportCsv = () => saveBlob(toCsv(
-    ['Invoice', 'Issued', 'Payer code', 'Payer', 'Payer type', 'Term', 'Lines', 'Amount', 'VAT', 'Total', 'Status', 'Remarks'],
+    ['Invoice', 'Issued', 'Payer code', 'Payer', 'Payer type', 'Term', 'Lines', 'Amount', 'VAT', 'Total', 'Status', 'Remarks',
+      'Deleted at', 'Delete reason'],
     rows.map(i => [i.invoiceNo, i.issuedAt, i.payerCode ?? '', i.payerName ?? '', i.billTo, i.paymentTermCode,
-      i.lines, i.amount, i.tax, i.total, i.status, i.remarks ?? '']),
+      i.lines, i.amount, i.tax, i.total, INVOICE_STATUS[i.status]?.label ?? i.status, i.remarks ?? '',
+      i.voidedAt ?? '', i.voidReason ?? '']),
   ), 'invoices.csv');
+
+  const [deleting, setDeleting] = useState<InvoiceSummary | null>(null);
+
+  const print = async (i: InvoiceSummary) => {
+    try {
+      await openPdf(`${invoicePath(i.invoiceId)}/invoice.pdf`, `${i.invoiceNo}.pdf`);
+    } catch (e) {
+      const err = e instanceof ApiError ? e : null;
+      toast({ variant: 'danger', title: 'Invoice not printed',
+        message: err?.explanation ?? err?.title ?? 'Could not reach the Gecko API.' });
+    }
+  };
 
   if (!mayView) {
     return (
@@ -133,7 +159,7 @@ function Invoices() {
             <h1 className="gecko-page-title">Invoices</h1>
             <span className="gecko-badge gecko-badge-success">LIVE</span>
             <span className="gecko-count-badge">
-              {loading && !data ? '…' : `${data?.totalCount ?? 0} issued`}
+              {loading && !data ? '…' : `${data?.totalCount ?? 0} ${filters.status === 'ISSUED' ? 'issued' : filters.status === 'VOIDED' ? 'deleted' : data?.totalCount === 1 ? 'invoice' : 'invoices'}`}
             </span>
           </div>
           <div className="gecko-page-subtitle gecko-mt-1">
@@ -181,32 +207,38 @@ function Invoices() {
         <table className="gecko-table gecko-table-compact gecko-table-fixed">
           <thead>
             <tr>
-              <th style={{ width: '18%' }}>Invoice no</th>
-              <th style={{ width: '13%' }}>Issued</th>
+              {/* These leave Payer about a fifth: a fixed table gives a column
+                  with no width only what the others leave over. */}
+              <th style={{ width: '16%' }}>Invoice no</th>
+              <th style={{ width: '9%' }}>Issued</th>
               <th>Payer</th>
-              <th style={{ width: '11%' }}>Payer type</th>
-              <th style={{ width: '8%' }}>Term</th>
-              <th className="gecko-num" style={{ width: '7%' }}>Lines</th>
-              <th className="gecko-num" style={{ width: '12%' }}>Amount</th>
-              <th className="gecko-num" style={{ width: '10%' }}>VAT</th>
-              <th className="gecko-num" style={{ width: '12%' }}>Total</th>
-              <th style={{ width: '9%' }}>Status</th>
+              <th style={{ width: '9%' }}>Payer type</th>
+              <th style={{ width: '7%' }}>Term</th>
+              <th className="gecko-num" style={{ width: '5%' }}>Lines</th>
+              <th className="gecko-num" style={{ width: '10%' }}>Amount</th>
+              <th className="gecko-num" style={{ width: '8%' }}>VAT</th>
+              <th className="gecko-num" style={{ width: '10%' }}>Total</th>
+              <th style={{ width: '8%' }}>Status</th>
+              <th className="gecko-invoice-col-menu" aria-label="Actions" />
             </tr>
           </thead>
           <tbody>
-            {loading && <TableSkeleton columns={10} />}
+            {loading && <TableSkeleton columns={11} />}
             {!loading && rows.length === 0 && (
               <tr>
-                <td colSpan={10} style={{ padding: 0 }}>
-                  <EmptyState icon="invoice" title="No invoice has been raised yet"
-                    description="An invoice is made from a booking's credit charges: open a statement, tick the credit lines and press Send to." />
+                <td colSpan={11} style={{ padding: 0 }}>
+                  <EmptyState icon="invoice"
+                    title={Object.values(filters).some(Boolean) ? 'No invoice matches' : 'No invoice has been raised yet'}
+                    description={Object.values(filters).some(Boolean) ? 'Nothing matches these filters. Clear them to see every invoice.' : "An invoice is made from a booking's credit charges: open a statement, tick the credit lines and press Send to."} />
                 </td>
               </tr>
             )}
             {page.pageItems.map(i => {
               const st = INVOICE_STATUS[i.status];
+              const gone = isVoided(i);
+              const mayDelete = i.status === 'ISSUED' && canAt(INVOICE_PERMISSIONS.void, i.branchId);
               return (
-                <tr key={i.invoiceId}>
+                <tr key={i.invoiceId} className={gone ? 'gecko-invoice-row-deleted' : undefined}>
                   <td>
                     <Link href={`/billing/invoices/${encodeURIComponent(i.invoiceId)}`} className="gecko-mono-strong gecko-link gecko-cell-tight">
                       {i.invoiceNo}
@@ -218,15 +250,26 @@ function Invoices() {
                       sharing a line with is a column of its own now. */}
                   <td className="gecko-cell-tight">{i.payerName ?? i.payerCode ?? '\u2014'}</td>
                   <td>
-                    <span className="gecko-badge gecko-badge-xs gecko-badge-info">{billToLabel(i.billTo)}</span>
+                    <span className="gecko-badge gecko-badge-xs gecko-badge-info" title={billToDescription(i.billTo)}>{billToLabel(i.billTo)}</span>
                   </td>
                   <td><span className="gecko-badge gecko-badge-xs gecko-badge-gray">{i.paymentTermCode}</span></td>
                   <td className="gecko-num gecko-mono">{i.lines}</td>
                   <td className="gecko-num gecko-mono">{amount(i.amount, i.currencyCode)}</td>
                   <td className="gecko-num gecko-mono">{amount(i.tax, i.currencyCode)}</td>
-                  <td className="gecko-num gecko-mono" style={{ fontWeight: 700 }}>{amount(i.total, i.currencyCode)}</td>
+                  <td className="gecko-num gecko-mono gecko-invoice-row-total">{amount(i.total, i.currencyCode)}</td>
                   <td>
-                    <span className={`gecko-badge gecko-badge-xs ${st?.badge ?? 'gecko-badge-gray'}`}>{st?.label ?? i.status}</span>
+                    <span className={`gecko-badge gecko-badge-xs ${st?.badge ?? 'gecko-badge-gray'}`}
+                      title={gone ? i.voidReason ?? undefined : undefined}>{st?.label ?? i.status}</span>
+                  </td>
+                  <td className="gecko-invoice-col-menu">
+                    <RowMenu label={`Actions for ${i.invoiceNo}`} items={[
+                      { key: 'open', label: 'Open', icon: 'eye',
+                        onSelect: () => router.push(`/billing/invoices/${encodeURIComponent(i.invoiceId)}`) },
+                      { key: 'print', label: 'Print', icon: 'printer', onSelect: () => void print(i) },
+                      ...(mayDelete
+                        ? [{ key: 'delete', label: 'Delete', icon: 'trash', danger: true, onSelect: () => setDeleting(i) }]
+                        : []),
+                    ]} />
                   </td>
                 </tr>
               );
@@ -244,6 +287,15 @@ function Invoices() {
           />
         )}
       </div>
+
+      {deleting && (
+        <VoidInvoiceModal invoice={deleting} onClose={() => setDeleting(null)}
+          onVoided={r => {
+            setDeleting(null);
+            toast({ variant: 'success', title: voidedInvoiceText(r) });
+            reload();
+          }} />
+      )}
     </div>
   );
 }

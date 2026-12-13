@@ -32,7 +32,7 @@ import { FilterPopover, type FilterField } from '@/components/ui/FilterPopover';
 import { useToast } from '@/components/ui/Toast';
 import { useApi, useApiList, type Paged } from '@/lib/api/use-api';
 import { AuditLogSection } from '@/components/audit/AuditLogSection';
-import { INVOICES_PATH, type InvoiceSummary } from '@/lib/api/invoices';
+import { INVOICES_PATH, INVOICE_STATUS, isVoided, type InvoiceSummary } from '@/lib/api/invoices';
 import { formatDateTime } from '@/lib/format';
 import { useSession } from '@/lib/auth/session';
 import { useFacility } from '@/lib/api/facility';
@@ -297,10 +297,13 @@ function Statement() {
   /** Bumped after every write on the statement, so an open audit log re-reads. */
   const [auditKey, setAuditKey] = useState(0);
 
+  /** The statement and its invoices are two reads: one raised or deleted moves both. */
+  const reloadAll = () => { statement.reload(); invoices.reload(); };
+
   const done = (message: string) => {
     toast({ variant: 'success', title: 'Statement updated', message });
     setTicked(new Set());
-    statement.reload();
+    reloadAll();
     setAuditKey(k => k + 1);
   };
 
@@ -351,7 +354,7 @@ function Statement() {
                   refresh that changes nothing looked exactly like a refresh
                   that never fired. The button has to say it went. */}
               <button className="gecko-btn gecko-btn-outline gecko-btn-sm"
-                onClick={statement.reload} disabled={statement.loading}>
+                onClick={reloadAll} disabled={statement.loading}>
                 {statement.loading
                   ? <span className="gecko-spinner gecko-spinner-sm" />
                   : <Icon name="refreshCcw" size={14} />}
@@ -641,7 +644,7 @@ function Statement() {
                 ))}
 
                 {invoiceRows.map(i => (
-                  <tr key={i.invoiceId} className={i.status === 'VOID' || i.status === 'VOIDED' ? 'gecko-statement-row-muted' : undefined}>
+                  <tr key={i.invoiceId} className={isVoided(i) ? 'gecko-statement-row-muted' : undefined}>
                     <td className="gecko-cell-tight">
                       <Link href={`/billing/invoices/${encodeURIComponent(i.invoiceId)}`} className="gecko-mono-strong gecko-link">
                         {i.invoiceNo}
@@ -660,7 +663,10 @@ function Statement() {
                     <td className="gecko-num gecko-mono">{amount(i.tax, i.currencyCode)}</td>
                     <td className="gecko-num gecko-mono gecko-stmt-docs-total">{amount(i.total, i.currencyCode)}</td>
                     <td>
-                      <span className="gecko-badge gecko-badge-info">{i.status.replace(/_/g, ' ').toLowerCase()}</span>
+                      <span className={`gecko-badge ${INVOICE_STATUS[i.status]?.badge ?? 'gecko-badge-gray'}`}>
+                        {INVOICE_STATUS[i.status]?.label ?? i.status.replace(/_/g, ' ').toLowerCase()}
+                      </span>
+                      {i.voidReason && <div className="gecko-cell-meta gecko-cell-tight" title={i.voidReason}>{i.voidReason}</div>}
                       <div className="gecko-cell-meta gecko-cell-tight">{i.paymentTermCode.toLowerCase()}</div>
                     </td>
                   </tr>

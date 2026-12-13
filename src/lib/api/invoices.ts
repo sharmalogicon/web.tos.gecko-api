@@ -5,14 +5,18 @@
  *   GET  /api/revenue/invoices/{invoiceId}     one invoice and its lines
  *   POST /api/revenue/invoices/send            raise one from ticked charges
  *                                              (revenue.invoice.issue)
+ *   POST /api/revenue/invoices/{invoiceId}/void  undo one raised by mistake
+ *                                              (revenue.invoice.void)
  *
  * CREDIT ONLY. A cash charge is collected at the window and its RECEIPT is the
  * tax invoice, so sending cash lines here answers 400. An invoice is issued at
- * once and is final: there is no draft, and appending to an existing invoiceNo
- * answers 409. One payer, one branch, one currency per invoice.
+ * once and is never edited: there is no draft, and appending to an existing
+ * invoiceNo answers 409. It can be VOIDED (owner 2026-12-13; the screens say
+ * Delete): it keeps its number, its lines and its PDF, and its charges can be
+ * invoiced again. One payer, one branch, one currency per invoice.
  *
- * Not built, so the screen does not offer them: a PDF, credit notes, and
- * recording a payment against an invoice. `/billing/credit-notes` stays blocked.
+ * Not built, so the screen does not offer them: credit notes, and recording a
+ * payment against an invoice. `/billing/credit-notes` stays blocked.
  */
 import { apiSend } from './client';
 
@@ -38,7 +42,13 @@ export interface InvoiceSummary {
   lines: number;
   issuedAt: string;
   remarks: string | null;
+  /** When and why it was voided; null on one that stands. */
+  voidedAt: string | null;
+  voidReason: string | null;
 }
+
+/** VOIDED, shown as Deleted. Its money counts towards no total. */
+export const isVoided = (i: Pick<InvoiceSummary, 'status'>) => i.status === 'VOIDED';
 
 /**
  * One line of an invoice.
@@ -111,6 +121,8 @@ export interface InvoiceQuery {
    * docs/INVOICE_PAYER_TYPE_FOR_API.md.
    */
   billTo: string;
+  /** ISSUED or VOIDED; blank for both. */
+  status: string;
 }
 
 export const invoicesPath = (q: Partial<InvoiceQuery>, branchId: string, page = 1, pageSize = 50) => {
@@ -120,6 +132,7 @@ export const invoicesPath = (q: Partial<InvoiceQuery>, branchId: string, page = 
   if (q.payerCode?.trim()) p.set('payerCode', q.payerCode.trim());
   if (q.orderNo?.trim()) p.set('orderNo', q.orderNo.trim());
   if (q.billTo?.trim()) p.set('billTo', q.billTo.trim());
+  if (q.status?.trim()) p.set('status', q.status.trim());
   return `${INVOICES_PATH}?${p.toString()}`;
 };
 
@@ -156,11 +169,44 @@ export interface SendInvoiceResult {
 export const sendToInvoice = (body: SendInvoiceRequest) =>
   apiSend<SendInvoiceResult>('POST', `${INVOICES_PATH}/send`, body);
 
-export const INVOICE_PERMISSIONS = { issue: 'revenue.invoice.issue', view: 'revenue.charge.view' } as const;
+export const VOID_REASON_MIN = 5;
+export const VOID_REASON_MAX = 300;
+
+/** The voided invoice, and how many of its charges went where. */
+export interface VoidInvoiceResult {
+  invoice: InvoiceSummary;
+  /** Back on Unbilled Charges. */
+  unbilled: number;
+  /** Invoiced in advance and the box has not moved: back on the Booking Statement. */
+  quoted: number;
+  /** No longer due: the EIR was voided, or the booking is closed. */
+  cancelled: number;
+}
+
+export const voidInvoice = (invoiceId: string, reason: string) =>
+  apiSend<VoidInvoiceResult>('POST', `${invoicePath(invoiceId)}/void`, { reason });
+
+/** "INV-1 deleted · 3 charges back to unbilled · 1 back to quoted", zero parts left out. */
+export const voidedInvoiceText = (r: VoidInvoiceResult) => [
+  `${r.invoice.invoiceNo} deleted`,
+  r.unbilled > 0 && `${r.unbilled} charge${r.unbilled === 1 ? '' : 's'} back to unbilled`,
+  r.quoted > 0 && `${r.quoted} back to quoted`,
+  r.cancelled > 0 && `${r.cancelled} cancelled`,
+].filter(Boolean).join(' · ');
+
+/** Issued before this calendar month in Bangkok, where VAT is filed by the month. */
+export function issuedInEarlierMonth(issuedAt: string, now: Date = new Date()): boolean {
+  const month = (d: Date) => d.toLocaleDateString('en-CA', { timeZone: 'Asia/Bangkok' }).slice(0, 7);
+  return month(new Date(issuedAt)) < month(now);
+}
+
+export const INVOICE_PERMISSIONS = {
+  issue: 'revenue.invoice.issue', view: 'revenue.charge.view', void: 'revenue.invoice.void',
+} as const;
 
 /**
- * Issued is the only status the API makes today, but it answers a string, so
- * the register must not assume. An unknown status is shown as itself.
+ * Issued and voided are the statuses the API makes today, but it answers a
+ * string, so the register must not assume. An unknown status is shown as itself.
  */
 export const INVOICE_STATUS: Record<string, { label: string; badge: string }> = {
   ISSUED: { label: 'Issued', badge: 'gecko-badge-info' },

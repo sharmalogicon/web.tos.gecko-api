@@ -13545,3 +13545,13 @@ th.gecko-cell-tight {
 .gecko-truckin-facts dd { margin: 0; }
 .gecko-truckin-confirm { margin: 0; }
 .gecko-truckin-boxes { margin: 4px 0 0; padding-left: 18px; }
+
+/* The ⋯ menu of a table row, placed at its button by RowMenu. Fixed, so the
+   table card that clips its own corners cannot cut it off. */
+.gecko-row-menu { position: fixed; min-width: 150px; }
+
+/* Invoice register: the row menu's column, and a deleted (voided) invoice. */
+.gecko-invoice-col-menu { width: 44px; text-align: right; }
+.gecko-invoice-row-total { font-weight: 700; }
+.gecko-invoice-row-deleted > td:not(.gecko-invoice-col-menu) { color: var(--gecko-text-secondary); opacity: 0.62; }
+.gecko-invoice-row-deleted .gecko-invoice-row-total { text-decoration: line-through; font-weight: 400; }

@@ -32,9 +32,14 @@ import { ApiError } from '@/lib/api/problem';
 import { openPdf } from '@/lib/api/open-pdf';
 import { useFacility } from '@/lib/api/facility';
 import { amount } from '@/lib/api/charges';
-import { INVOICE_STATUS, invoicePath, lineView, type InvoiceDetail } from '@/lib/api/invoices';
+import {
+  INVOICE_PERMISSIONS, INVOICE_STATUS, invoicePath, isVoided, lineView, voidedInvoiceText, type InvoiceDetail,
+} from '@/lib/api/invoices';
+import { formatDateTime } from '@/lib/format';
+import { useSession } from '@/lib/auth/session';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
 import { AuditLogSection } from '@/components/audit/AuditLogSection';
+import { VoidInvoiceModal } from '../../_components/VoidInvoiceModal';
 
 export default function InvoiceDetailPage() {
   const params = useParams<{ id: string }>();
@@ -43,9 +48,11 @@ export default function InvoiceDetailPage() {
   })();
 
   const { branch, company } = useFacility();
-  const { data, error, loading } = useApi<InvoiceDetail>(invoiceId ? invoicePath(invoiceId) : null);
+  const { canAt } = useSession();
+  const { data, error, loading, reload } = useApi<InvoiceDetail>(invoiceId ? invoicePath(invoiceId) : null);
   const [busy, setBusy] = useState<'credit' | 'cash' | null>(null);
-  /** Bumped after a print, which records a "printed" line, so an open audit log re-reads. */
+  const [deleting, setDeleting] = useState(false);
+  /** Bumped after a print or a delete, which each record a line, so an open audit log re-reads. */
   const [auditKey, setAuditKey] = useState(0);
   const { toast } = useToast();
 
@@ -69,6 +76,7 @@ export default function InvoiceDetailPage() {
     }
   };
   const inv = data?.invoice;
+  const mayDelete = inv?.status === 'ISSUED' && canAt(INVOICE_PERMISSIONS.void, inv.branchId);
   const lines = (data?.lines ?? []).map(lineView);
 
   // Only draw a column the data actually fills. An empty "Container" column on
@@ -104,6 +112,12 @@ export default function InvoiceDetailPage() {
               : <Icon name="printer" size={15} />}
             {busy === 'cash' ? 'Preparing…' : 'Print cash format'}
           </button>
+          {mayDelete && (
+            <button className="gecko-btn gecko-btn-danger gecko-btn-sm" disabled={busy !== null}
+              onClick={() => setDeleting(true)}>
+              <Icon name="trash" size={15} /> Delete
+            </button>
+          )}
         </div>
       </div>
 
@@ -118,6 +132,13 @@ export default function InvoiceDetailPage() {
       {!loading && !inv && !error && (
         <div className="gecko-card">
           <EmptyState icon="invoice" title="Nothing to show" description="This invoice could not be read." />
+        </div>
+      )}
+
+      {inv && isVoided(inv) && (
+        <div role="status" className="gecko-alert gecko-alert-error">
+          <Icon name="alertCircle" size={18} />
+          <div>Deleted {formatDateTime(inv.voidedAt)}{inv.voidReason ? `: ${inv.voidReason}` : ''}</div>
         </div>
       )}
 
@@ -237,6 +258,16 @@ export default function InvoiceDetailPage() {
       )}
 
       {inv && <AuditLogSection path={`${invoicePath(inv.invoiceId)}/audit`} refreshKey={auditKey} />}
+
+      {inv && deleting && (
+        <VoidInvoiceModal invoice={inv} onClose={() => setDeleting(false)}
+          onVoided={r => {
+            setDeleting(false);
+            toast({ variant: 'success', title: voidedInvoiceText(r) });
+            setAuditKey(k => k + 1);
+            reload();
+          }} />
+      )}
     </div>
   );
 }
