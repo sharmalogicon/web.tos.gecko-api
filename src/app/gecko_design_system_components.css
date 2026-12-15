@@ -13584,3 +13584,27 @@ th.gecko-cell-tight {
 .gecko-svas-there { display: inline-flex; gap: 8px; align-items: baseline; color: var(--gecko-text-secondary); font-family: inherit; }
 .gecko-svas-remove { grid-column: 2 / -1; display: flex; gap: 6px; align-items: center; margin-top: 6px; }
 .gecko-svas-remove .gecko-input { flex: 1; }
+
+/* Charge code → Ad-hoc price (owner 2026-12-15): three before-VAT limits, each with its incl.-VAT equivalent. */
+.gecko-open-price-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 900px) { .gecko-open-price-grid { grid-template-columns: minmax(0, 1fr); } }
+.gecko-open-price-field { display: flex; flex-direction: column; gap: 3px; }
+.gecko-open-price-incl { font-family: var(--gecko-font-mono); }
+.gecko-open-price-badge { margin-left: 6px; vertical-align: middle; }
+
+/* ── Add VAS: a keyed (open-price) card — the price, what it was, and where it goes ── */
+.gecko-svas-keyed { display: grid; grid-template-columns: minmax(160px, 1fr) 2fr; gap: 12px; align-items: start; }
+.gecko-svas-keyed .gecko-form-group { margin: 0; }
+.gecko-svas-warn { display: inline-flex; align-items: center; gap: 4px; font-size: var(--gecko-table-meta); color: var(--gecko-warning-700, var(--gecko-warning)); }
+.gecko-svas-target { display: flex; gap: 16px; font-size: var(--gecko-table-meta); }
+@media (max-width: 640px) { .gecko-svas-keyed { grid-template-columns: 1fr; } }
+
+/* ── Reports → Ad-hoc charges ── */
+.gecko-report-page { padding-bottom: 40px; }
+.gecko-adhoc-empty { text-align: center; padding: 16px; }
+.gecko-adhoc-when { white-space: nowrap; }
+.gecko-adhoc-total { font-weight: 700; }
+.gecko-adhoc-reason { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gecko-adhoc-row-outside > td { background-color: var(--gecko-warning-50, var(--gecko-warning-100)); }
+.gecko-adhoc-row-cancelled > td { color: var(--gecko-text-disabled); }
+.gecko-adhoc-row-cancelled .gecko-badge { opacity: 0.6; }

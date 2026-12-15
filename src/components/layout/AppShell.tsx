@@ -286,6 +286,9 @@ const NAV: NavModule[] = [
       { id: 'reports-management',  label: 'Management Reports',  path: '/reports/management',
         needsPermissionPrefix: 'tos.report.mgmt.' },
       { id: 'reports-schedule',    label: 'Auto-Schedule Reports', path: '/reports/schedule' },
+      // Every keyed (open-price) VAS price: the API answers 403 without the right.
+      { id: 'reports-adhoc',       label: 'Ad-hoc Charges',      path: '/reports/adhoc-charges',
+        needsPermission: 'revenue.charge.view' },
     ]
   },
   { id: 'config', icon: 'settings', label: 'Configuration',

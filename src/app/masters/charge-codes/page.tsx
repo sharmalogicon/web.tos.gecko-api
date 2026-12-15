@@ -207,6 +207,10 @@ export default function ChargeCodesPage() {
                       {c.chargeCode}
                     </span>
                   )}
+                  {c.isOpenPrice && (
+                    <span className="gecko-badge gecko-badge-xs gecko-badge-warning gecko-open-price-badge"
+                      title="The counter keys the price when it is added on the booking statement">ad-hoc price</span>
+                  )}
                 </td>
                 <td style={{ fontWeight: 500, color: 'var(--gecko-text-primary)' }}>
                   {c.descriptionEn}

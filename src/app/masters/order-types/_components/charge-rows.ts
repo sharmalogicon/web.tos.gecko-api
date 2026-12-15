@@ -29,6 +29,14 @@ export interface ChargeRow {
   raiseAtGateIn: boolean;
   /** A VAS picked on the booking statement (owner 2026-12-15). Always false on a movement charge. */
   offerOnStatement: boolean;
+  /**
+   * Priced when it is added on the statement, not from the tariff (owner
+   * 2026-12-15). Only on a VAS offered on the statement whose charge code is
+   * open price; with no step it is not tied to a move.
+   */
+  priceKeyed: boolean;
+  /** Read only, from the API: the charge code allows a keyed price. */
+  chargeIsOpenPrice: boolean;
   defaultQty: string;
 }
 
@@ -67,12 +75,15 @@ export const rowsFromCharges = (charges: OrderTypeCharge[]): ChargeRow[] => char
   offerOnStatement: c.isValueAddedService && (c.vasOfferedAt
     ? c.vasOfferedAt === 'STATEMENT' || c.vasOfferedAt === 'BOTH'
     : !!c.offerOnStatement),
+  priceKeyed: !!c.priceKeyed,
+  chargeIsOpenPrice: !!c.chargeIsOpenPrice,
   defaultQty: c.defaultQty === null ? '' : String(c.defaultQty),
 }));
 
 export const blankCharge = (): ChargeRow => ({
   key: newKey(), chargeCode: '', movementCode: '', paymentTo: 'CUSTOMER', paymentTermCode: '', raised: 'DEFAULT',
-  isCargoCharge: false, isValueAddedService: false, raiseAtGateIn: false, offerOnStatement: false, defaultQty: '',
+  isCargoCharge: false, isValueAddedService: false, raiseAtGateIn: false, offerOnStatement: false,
+  priceKeyed: false, chargeIsOpenPrice: false, defaultQty: '',
 });
 
 /** A VAS row starts ticked as one — it is what the clerk pressed Add on — and offered at the gate. */
@@ -92,6 +103,8 @@ export const requestFromCharges = (rows: ChargeRow[]): SaveOrderTypeCharge[] => 
   raiseAtGateIn: r.raiseAtGateIn,
   // Only a VAS is offered on the statement; a movement row always sends false.
   offerOnStatement: r.isValueAddedService && r.offerOnStatement,
+  // Keyed only on a VAS the statement offers; anywhere else it is always false.
+  priceKeyed: r.isValueAddedService && r.offerOnStatement && r.priceKeyed,
   defaultQty: r.defaultQty.trim() ? Number(r.defaultQty) : null,
 }));
 
@@ -120,6 +133,6 @@ export function chargeRowErrors(rows: ChargeRow[], stepCodes: string[]): Record<
 
 /** Every error the row at `index` is responsible for, in reading order. */
 export const errorsForRow = (errors: Record<string, string>, index: number): string[] =>
-  ['', '.chargeCode', '.movementCode', '.paymentTo', '.paymentTermCode', '.offerOnStatement', '.defaultQty']
+  ['', '.chargeCode', '.movementCode', '.paymentTo', '.paymentTermCode', '.offerOnStatement', '.priceKeyed', '.defaultQty']
     .map(f => errors[`charges[${index}]${f}`])
     .filter((m): m is string => Boolean(m));

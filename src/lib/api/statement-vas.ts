@@ -28,16 +28,17 @@ export const statementVasPath = (orderNo: string) =>
 /**
  * What the server decided for one box.
  *
- *   PRICED / PRICED_ZERO   can be added
+ *   PRICED / PRICED_ZERO   can be added (tariff-priced option)
+ *   KEYED                  can be added; the clerk keys the price (open-price option)
  *   ON_STATEMENT           already added (existingChargeId); can be removed
  *   ALREADY_CHARGED        paid at the window or billed at the gate with the move
  *   NO_STEP, NOT_THIS_TERM, UNPRICED, NO_VARIANT   cannot be added; `why` says why
  */
 export type StatementVasOutcome =
-  | 'PRICED' | 'PRICED_ZERO' | 'ON_STATEMENT' | 'ALREADY_CHARGED'
+  | 'PRICED' | 'PRICED_ZERO' | 'KEYED' | 'ON_STATEMENT' | 'ALREADY_CHARGED'
   | 'NO_STEP' | 'NOT_THIS_TERM' | 'UNPRICED' | 'NO_VARIANT';
 
-export const canAddOutcome = (o: string) => o === 'PRICED' || o === 'PRICED_ZERO';
+export const canAddOutcome = (o: string) => o === 'PRICED' || o === 'PRICED_ZERO' || o === 'KEYED';
 
 export interface StatementVasBox {
   bookingContainerId: string;
@@ -71,6 +72,28 @@ export interface StatementVasOption {
   isDefault: boolean;
   defaultQty: number | null;
   boxes: StatementVasBox[];
+  /**
+   * OPEN PRICE (owner 2026-12-15): the clerk keys the price, before VAT, within
+   * the charge code's limits. A box's unitRate / total are then the STARTING
+   * price (suggested, else the tariff's, else null). Optional: an older API omits them.
+   */
+  priceKeyed?: boolean;
+  minRate?: number | null;
+  maxRate?: number | null;
+  suggestedRate?: number | null;
+  taxRatePct?: number | null;
+  /** The caller is a supervisor (charge override): a price outside the limits is allowed, and marked. */
+  mayKeyOutsideLimits?: boolean;
+  /** A keyed option NOT tied to a move: the line on the booking itself. Null otherwise. */
+  booking?: StatementVasBookingTarget | null;
+}
+
+export interface StatementVasBookingTarget {
+  outcome: StatementVasOutcome;
+  paymentTermCode: string | null;
+  why: string;
+  existingChargeId: string | null;
+  existingStatus: string | null;
 }
 
 export interface StatementVasMenu {
@@ -89,11 +112,16 @@ export interface StatementVasRequest {
   billTo?: string;
   movementCode?: string;
   quantity?: number;
+  /** Required for a keyed option, and only there: the keyed price, before VAT. */
   remarks?: string;
+  unitRate?: number;
+  /** One line on the booking itself (a keyed option not tied to a move). Sent without bookingContainerIds. */
+  onBooking?: boolean;
 }
 
 export interface StatementVasAddedBox {
-  bookingContainerId: string;
+  /** Null for the line on the booking itself. */
+  bookingContainerId: string | null;
   containerNo: string | null;
   movementCode: string | null;
   outcome: 'ADDED' | StatementVasOutcome;
@@ -130,6 +158,11 @@ export const isStatementVas = (c: Pick<Charge, 'source' | 'isRateOverridden' | '
  * Read off the per-box outcomes, so it says what actually happened, not what was asked.
  */
 export function statementVasAddedText(chargeCode: string, r: StatementVasAddResult): string {
+  const onBooking = r.boxes.length > 0 && r.boxes.every(b => b.bookingContainerId === null);
+  if (onBooking) {
+    return r.boxes.some(b => b.outcome === 'ADDED') ? `${chargeCode} added to the booking`
+      : `${chargeCode} is already on the booking`;
+  }
   const added = r.boxes.filter(b => b.outcome === 'ADDED').length;
   const already = r.boxes.filter(b => b.outcome === 'ON_STATEMENT').length;
   const other = r.boxes.length - added - already;

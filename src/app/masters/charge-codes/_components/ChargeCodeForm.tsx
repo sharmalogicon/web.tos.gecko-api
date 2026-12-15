@@ -24,12 +24,22 @@ export interface ChargeFormValue {
   billingUnitCode: string;
   isByService: boolean;
   isActive: boolean;
+  /** Ad-hoc price (owner 2026-12-15): keyed by the counter. Limits as typed, before VAT; '' = none. */
+  isOpenPrice: boolean;
+  openPriceMin: string;
+  openPriceMax: string;
+  openPriceSuggested: string;
 }
 
 export const EMPTY_CHARGE: ChargeFormValue = {
   chargeCode: '', descriptionEn: '', descriptionLocal: '', moduleCode: 'TOS', chargeType: '',
   chargeCategory: 'GENERAL', billingUnitCode: 'PER_CONTAINER', isByService: false, isActive: true,
+  isOpenPrice: false, openPriceMin: '', openPriceMax: '', openPriceSuggested: '',
 };
+
+const priceText = (n: number | null | undefined) => (n === null || n === undefined ? '' : String(n));
+/** A typed price as the API takes it: '' = none. */
+const priceOrNull = (s: string) => (s.trim() === '' ? null : Math.round(Number(s) * 100) / 100);
 
 export const formFromCharge = (c: ChargeCode): ChargeFormValue => ({
   chargeCode: c.chargeCode,
@@ -41,6 +51,10 @@ export const formFromCharge = (c: ChargeCode): ChargeFormValue => ({
   billingUnitCode: c.billingUnitCode,
   isByService: c.isByService,
   isActive: c.isActive,
+  isOpenPrice: !!c.isOpenPrice,
+  openPriceMin: priceText(c.openPriceMin),
+  openPriceMax: priceText(c.openPriceMax),
+  openPriceSuggested: priceText(c.openPriceSuggested),
 });
 
 export const requestFromCharge = (f: ChargeFormValue, rowVersion?: string): SaveChargeCode => ({
@@ -54,7 +68,19 @@ export const requestFromCharge = (f: ChargeFormValue, rowVersion?: string): Save
   isByService: f.isByService,
   isActive: f.isActive,
   rowVersion,
+  // Always all four: un-ticking sends false and no limits, which clears them.
+  isOpenPrice: f.isOpenPrice,
+  openPriceMin: f.isOpenPrice ? priceOrNull(f.openPriceMin) : null,
+  openPriceMax: f.isOpenPrice ? priceOrNull(f.openPriceMax) : null,
+  openPriceSuggested: f.isOpenPrice ? priceOrNull(f.openPriceSuggested) : null,
 });
+
+/** A price box's own complaint: blank is fine, otherwise 0 or more with at most 2 decimals. */
+const priceShapeError = (s: string): string | undefined => {
+  const t = s.trim();
+  if (!t) return undefined;
+  return /^\d+(\.\d{1,2})?$/.test(t) && Number(t) <= 9999999 ? undefined : '0 or more, with at most 2 decimals.';
+};
 
 const CODE_SHAPE = /^[A-Z0-9][A-Z0-9._-]{0,14}$/;
 
@@ -67,7 +93,29 @@ export function chargeErrors(f: ChargeFormValue): Record<string, string> {
   if (!f.moduleCode) e.moduleCode = 'Pick the module that raises it.';
   if (!f.chargeType) e.chargeType = 'Pick a charge type.';
   if (!f.billingUnitCode) e.billingUnitCode = 'Pick what one unit of this charge is.';
+  if (f.isOpenPrice) {
+    for (const k of ['openPriceMin', 'openPriceMax', 'openPriceSuggested'] as const) {
+      const bad = priceShapeError(f[k]);
+      if (bad) e[k] = bad;
+    }
+    const [min, max, sug] = [priceOrNull(f.openPriceMin), priceOrNull(f.openPriceMax), priceOrNull(f.openPriceSuggested)];
+    if (!e.openPriceMax && min !== null && max !== null && max < min) e.openPriceMax = 'The maximum is below the minimum.';
+    if (!e.openPriceSuggested && sug !== null && ((min !== null && sug < min) || (max !== null && sug > max)))
+      e.openPriceSuggested = 'The suggested price is outside the minimum and maximum.';
+  }
   return e;
+}
+
+/** The incl.-VAT equivalent of a before-VAT price, in grey beside it (7% VAT). */
+function InclVat({ value }: { value: string }) {
+  const t = value.trim();
+  if (!t || !(Number(t) >= 0)) return null;
+  const incl = Math.round(Number(t) * 1.07 * 100) / 100;
+  return (
+    <span className="gecko-cell-meta gecko-open-price-incl">
+      ฿{incl.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} incl. VAT
+    </span>
+  );
 }
 
 const label = (s: string) => s.charAt(0) + s.slice(1).toLowerCase().replace(/_/g, ' ');
@@ -136,6 +184,47 @@ export function ChargeCodeForm({ value, onChange, vocabulary, localErrors, apiEr
           <span>By service type</span>
         </label>
       </Field>
+
+      {/* Ad-hoc price (owner 2026-12-15). A depot that never ticks it sees nothing change. */}
+      <div className="gecko-form-group gecko-form-group-full">
+        <div className="gecko-form-section-title">Ad-hoc price</div>
+        <label className="gecko-row gecko-gap-2">
+          <input type="checkbox" className="gecko-checkbox" checked={value.isOpenPrice}
+            onChange={e => set({ isOpenPrice: e.target.checked })} />
+          <span>Price keyed by the user (ad-hoc service)</span>
+        </label>
+        <div className="gecko-helper-text">
+          The counter keys the price when the service is added on the booking statement. Use it only for services without a fixed price.
+        </div>
+        {apiError?.forField('isOpenPrice') && <div className="gecko-field-error">{apiError.forField('isOpenPrice')}</div>}
+      </div>
+      {value.isOpenPrice && (
+        <div className="gecko-form-group gecko-form-group-full">
+          <div className="gecko-open-price-grid">
+            <Field label="Minimum (before VAT)" error={err('openPriceMin')} helper="Below it needs a supervisor. Blank = no floor.">
+              <div className="gecko-open-price-field">
+                <input className={cls('openPriceMin', ' gecko-text-mono')} inputMode="decimal" placeholder="—"
+                  value={value.openPriceMin} onChange={e => set({ openPriceMin: e.target.value })} />
+                <InclVat value={value.openPriceMin} />
+              </div>
+            </Field>
+            <Field label="Maximum (before VAT)" error={err('openPriceMax')} helper="Above it needs a supervisor. Blank = no ceiling.">
+              <div className="gecko-open-price-field">
+                <input className={cls('openPriceMax', ' gecko-text-mono')} inputMode="decimal" placeholder="—"
+                  value={value.openPriceMax} onChange={e => set({ openPriceMax: e.target.value })} />
+                <InclVat value={value.openPriceMax} />
+              </div>
+            </Field>
+            <Field label="Suggested price (before VAT)" error={err('openPriceSuggested')} helper="What the screen starts with.">
+              <div className="gecko-open-price-field">
+                <input className={cls('openPriceSuggested', ' gecko-text-mono')} inputMode="decimal" placeholder="—"
+                  value={value.openPriceSuggested} onChange={e => set({ openPriceSuggested: e.target.value })} />
+                <InclVat value={value.openPriceSuggested} />
+              </div>
+            </Field>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

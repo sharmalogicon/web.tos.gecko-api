@@ -67,6 +67,11 @@ export interface Charge {
   discountRate?: number | null;
   isRateOverridden?: boolean;
   overrideReason?: string | null;
+  /**
+   * An open-price (ad-hoc) VAS added on the statement at a keyed price (owner
+   * 2026-12-15). Its rate is the clerk's, not a correction of a tariff rate.
+   */
+  priceKeyed?: boolean;
   overriddenBy?: string | null;
   overriddenAt?: string | null;
   /** A locked line survives Regenerate. */

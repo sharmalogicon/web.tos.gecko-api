@@ -204,6 +204,10 @@ export interface OrderTypeCharge {
   offerOnStatement?: boolean;
   /** Read only: a VAS row's place, from the two flags. Null on a movement charge. */
   vasOfferedAt?: VasOfferedAt | null;
+  /** gecko_master 105 (owner 2026-12-15): a statement VAS priced when added (open price). No step = not tied to a move. */
+  priceKeyed?: boolean;
+  /** Read only: the row's charge code allows a keyed price. */
+  chargeIsOpenPrice?: boolean;
 }
 
 /** Where a VAS is offered: the gate's tick, the booking statement, both, or nowhere (added by hand). */
@@ -275,6 +279,8 @@ export interface SaveOrderTypeCharge {
   defaultQty: number | null;
   /** Always sent: left out, the API keeps the row's old tick. */
   offerOnStatement: boolean;
+  /** Always sent: left out, the API keeps the row's old value. */
+  priceKeyed: boolean;
 }
 
 export interface CodeName { code: string; name: string; nameLocal: string | null }

@@ -29,6 +29,15 @@ export interface ChargeCode {
   isByService: boolean;
   isActive: boolean;
   rowVersion: string;
+  /**
+   * gecko_master 105 (owner 2026-12-15): an ad-hoc service whose price the
+   * counter keys when it is added on the booking statement. The limits and the
+   * suggested price are BEFORE VAT; null = none. Optional: an older API omits them.
+   */
+  isOpenPrice?: boolean;
+  openPriceMin?: number | null;
+  openPriceMax?: number | null;
+  openPriceSuggested?: number | null;
 }
 
 export interface ChargeVariant {
@@ -62,6 +71,11 @@ export interface SaveChargeCode {
   isByService: boolean;
   isActive: boolean;
   rowVersion?: string;
+  /** Left out, the API keeps all four; sent, they are taken as sent (false clears the limits). */
+  isOpenPrice?: boolean;
+  openPriceMin?: number | null;
+  openPriceMax?: number | null;
+  openPriceSuggested?: number | null;
 }
 
 /** One row of the billing matrix as the API takes it. Codes, not ids. */

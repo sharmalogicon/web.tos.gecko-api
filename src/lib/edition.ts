@@ -73,6 +73,7 @@ export const LIVE_PATHS: readonly string[] = [
   '/reports/accounts',
   '/reports/operational-api',    // the two reports that have real queries behind them
   '/reports/accounts-api',
+  '/reports/adhoc-charges',     // every keyed (open-price) VAS price; GET /api/revenue/charges/adhoc
   '/reports/management',         // the catalogue from the API; /reports/management/[key] runs one
   '/tariff/plans',               // schedules, /tariff/plans/new, /tariff/plans/[id]
   // MANY CUSTOMERS' SPECIAL PRICES FROM ONE WORKBOOK — bound 12 Nov 2026 to

@@ -555,9 +555,11 @@ function Statement() {
                         <div className="gecko-row gecko-stack-xs">
                           <span className="gecko-mono-strong">{c.chargeCode}</span>
                           {c.isLocked && <Icon name="shieldCheck" size={11} aria-label="Rate locked" />}
-                          {c.source === 'MANUAL' && (isStatementVas(c)
-                            ? <span className="gecko-badge gecko-badge-xs gecko-badge-info" title="Added from the order type's VAS on the booking statement">VAS</span>
-                            : <span className="gecko-badge gecko-badge-xs gecko-badge-gray">by hand</span>)}
+                          {c.priceKeyed
+                            ? <span className="gecko-badge gecko-badge-xs gecko-badge-warning" title={c.overrideReason ?? 'Price keyed on the booking statement'}>Ad-hoc VAS</span>
+                            : c.source === 'MANUAL' && (isStatementVas(c)
+                              ? <span className="gecko-badge gecko-badge-xs gecko-badge-info" title="Added from the order type's VAS on the booking statement">VAS</span>
+                              : <span className="gecko-badge gecko-badge-xs gecko-badge-gray">by hand</span>)}
                         </div>
                         <div className="gecko-cell-meta">{c.chargeName ?? ''}</div>
                         {c.scheduleNo && (
@@ -573,10 +575,10 @@ function Statement() {
                       </td>
                       <td className="gecko-num gecko-mono">{c.quantity}</td>
                       <td className="gecko-num gecko-mono">
-                        {c.isRateOverridden && !isStatementVas(c) && c.originalRate !== null && c.originalRate !== undefined && (
+                        {c.isRateOverridden && !c.priceKeyed && !isStatementVas(c) && c.originalRate !== null && c.originalRate !== undefined && (
                           <div className="gecko-rate-original">{amount(c.originalRate, c.currencyCode)}</div>
                         )}
-                        <span className={c.isRateOverridden ? 'gecko-rate-overridden' : undefined}>
+                        <span className={c.isRateOverridden && !c.priceKeyed ? 'gecko-rate-overridden' : undefined}>
                           {c.unitRate === null ? '—' : amount(c.unitRate, c.currencyCode)}
                         </span>
                       </td>

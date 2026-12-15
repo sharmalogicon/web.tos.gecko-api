@@ -281,7 +281,13 @@ function ChargeTable({
                         <div className="gecko-row gecko-row-wrap gecko-charge-flag-badges">
                           {r.isCargoCharge && <span className="gecko-badge gecko-badge-xs gecko-badge-gray" title="Priced on the cargo, not the box">cargo</span>}
                           {r.isValueAddedService
-                            ? <VasPlaceBadge place={vasPlaceOf(r)} />
+                            ? <>
+                                <VasPlaceBadge place={vasPlaceOf(r)} />
+                                {r.priceKeyed && r.offerOnStatement && (
+                                  <span className="gecko-badge gecko-badge-xs gecko-badge-warning"
+                                    title="The counter keys the price on the booking statement, within the charge code's limits">price keyed</span>
+                                )}
+                              </>
                             : r.raiseAtGateIn && <span className="gecko-badge gecko-badge-xs gecko-badge-info" title="Charged at the gate, not later on an invoice">at gate</span>}
                           {!r.isCargoCharge && !r.raiseAtGateIn && !r.isValueAddedService && <span className="gecko-cell-meta">—</span>}
                         </div>

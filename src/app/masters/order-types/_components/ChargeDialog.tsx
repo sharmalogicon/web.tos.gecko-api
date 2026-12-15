@@ -2,7 +2,8 @@
 import React, { useState } from 'react';
 import { Icon } from '@/components/ui/Icon';
 import { Modal } from '@/components/ui/Modal';
-import type { CommercialVocabulary } from '@/lib/api/charge-codes';
+import { chargeCodePath, type ChargeCodeDetail, type CommercialVocabulary } from '@/lib/api/charge-codes';
+import { useApi } from '@/lib/api/use-api';
 import type { OrderTypeVocabulary, VasOfferedAt } from '@/lib/api/order-types';
 import { STATEMENT_TERMS, flagsOfPlace, vasPlaceOf, type ChargeRow, type Raised } from './charge-rows';
 
@@ -58,6 +59,12 @@ export function ChargeDialog({ row, isNew, vocabulary, commercial, stepCodes, pr
   onClose: () => void;
 }) {
   const [d, setD] = useState<ChargeRow>(row ?? ({} as ChargeRow));
+  /**
+   * Whether the picked charge code allows a keyed price. The vocabulary list
+   * does not say, so the code is read on its own; until it answers, a row
+   * loaded from the API says it (`chargeIsOpenPrice`).
+   */
+  const pickedCode = useApi<ChargeCodeDetail>(row && d.chargeCode ? chargeCodePath(d.chargeCode) : null);
 
   if (!row) return null;
 
@@ -79,7 +86,14 @@ export function ChargeDialog({ row, isNew, vocabulary, commercial, stepCodes, pr
   const terms = onStatement
     ? commercial.paymentTerms.filter(t => STATEMENT_TERMS.includes(t.code) || t.code === d.paymentTermCode)
     : commercial.paymentTerms;
-  const canSave = d.chargeCode.trim() !== '' && d.paymentTo.trim() !== '' && !qtyBad && !termBad;
+  const openPrice = pickedCode.data?.charge.chargeCode === d.chargeCode
+    ? !!pickedCode.data.charge.isOpenPrice
+    : d.chargeCode === row.chargeCode && row.chargeIsOpenPrice;
+  /** The Price choice: only on a VAS the statement offers. */
+  const pricePlace = onStatement;
+  const keyed = pricePlace && d.priceKeyed;
+  const keyedBad = keyed && !openPrice && pickedCode.data?.charge.chargeCode === d.chargeCode;
+  const canSave = d.chargeCode.trim() !== '' && d.paymentTo.trim() !== '' && !qtyBad && !termBad && !keyedBad;
 
   return (
     <Modal
@@ -94,7 +108,8 @@ export function ChargeDialog({ row, isNew, vocabulary, commercial, stepCodes, pr
           <span className="gecko-modal-footer-note gecko-flex-1">
             {d.chargeCode.trim() === '' ? 'Pick a charge code.'
               : qtyBad ? 'A positive quantity, or leave it blank.'
-              : termBad ? 'Pick a payment term the statement can use.' : ''}
+              : termBad ? 'Pick a payment term the statement can use.'
+              : keyedBad ? 'This charge code is not open price: price it from the tariff.' : ''}
           </span>
           <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={onClose}>Cancel</button>
           <button className="gecko-btn gecko-btn-primary gecko-btn-sm" disabled={!canSave} onClick={() => onSave(d)}>
@@ -116,9 +131,11 @@ export function ChargeDialog({ row, isNew, vocabulary, commercial, stepCodes, pr
                 {codes.map(c => <option key={c.code} value={c.code}>{c.code} — {c.name}</option>)}
               </select>
             </Field>
-            <Field label="On which step" hint="Left on every step it is raised at each one.">
+            <Field label="On which step"
+              hint={keyed && !d.movementCode ? 'Added on a box or on the booking, not with a gate move.' : 'Left on every step it is raised at each one.'}>
               <select className="gecko-input" value={d.movementCode} onChange={e => set({ movementCode: e.target.value })}>
-                <option value="">Every step</option>
+                {/* The API stores no step either way; on a keyed row no step means not tied to a move. */}
+                <option value="">{keyed ? 'Not tied to a move' : 'Every step'}</option>
                 {stepCodes.map((code, n) => <option key={code} value={code}>{n + 1}. {code}</option>)}
                 {d.movementCode && !stepCodes.includes(d.movementCode) && (
                   <option value={d.movementCode}>{d.movementCode} (not a step of this order type)</option>
@@ -171,7 +188,7 @@ export function ChargeDialog({ row, isNew, vocabulary, commercial, stepCodes, pr
             <Flag label="A value-added service" checked={d.isValueAddedService}
               hint="Listed under VAS, and offered rather than assumed — at the gate, on the statement, or both."
               // Only a VAS is offered on the statement: un-ticking it drops that place.
-              onChange={v => set(v ? { isValueAddedService: true } : { isValueAddedService: false, offerOnStatement: false })} />
+              onChange={v => set(v ? { isValueAddedService: true } : { isValueAddedService: false, offerOnStatement: false, priceKeyed: false })} />
             {/* A movement charge keeps the plain tick; a VAS says where it is offered instead. */}
             {!d.isValueAddedService && (
               <Flag label="Charged at the gate, not later on an invoice" checked={d.raiseAtGateIn}
@@ -184,10 +201,27 @@ export function ChargeDialog({ row, isNew, vocabulary, commercial, stepCodes, pr
             <div className="gecko-grid-2">
               <Field label="Where it is offered" hint={PLACES.find(p => p.value === place)?.hint}>
                 <select className="gecko-input" value={place}
-                  onChange={e => set(flagsOfPlace(e.target.value as VasOfferedAt))}>
+                  onChange={e => {
+                    const p = e.target.value as VasOfferedAt;
+                    // Keyed only on the statement: at the gate or by hand it is the tariff's.
+                    set({ ...flagsOfPlace(p), ...(p === 'GATE' || p === 'MANUAL' ? { priceKeyed: false } : {}) });
+                  }}>
                   {PLACES.map(p => <option key={p.value} value={p.value}>{p.label}</option>)}
                 </select>
               </Field>
+              {pricePlace && (
+                <Field label="Price"
+                  hint={keyed ? 'The counter keys the price on the booking statement, within the charge code\'s limits.'
+                    : !openPrice ? 'Priced from the customer\'s or the standard tariff. For a keyed price, tick "price keyed by the user" on the charge code first.'
+                    : 'Priced from the customer\'s or the standard tariff.'}
+                  error={keyedBad ? 'Tick \'price keyed by the user\' on the charge code first.' : undefined}>
+                  <select className={`gecko-input${keyedBad ? ' gecko-input-error' : ''}`} value={keyed ? 'KEYED' : 'TARIFF'}
+                    onChange={e => set({ priceKeyed: e.target.value === 'KEYED' })}>
+                    <option value="TARIFF">From the tariff</option>
+                    <option value="KEYED" disabled={!openPrice && !d.priceKeyed}>Keyed when added (ad-hoc)</option>
+                  </select>
+                </Field>
+              )}
             </div>
           )}
         </section>
