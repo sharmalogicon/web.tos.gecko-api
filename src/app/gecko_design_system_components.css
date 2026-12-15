@@ -13608,3 +13608,12 @@ th.gecko-cell-tight {
 .gecko-adhoc-row-outside > td { background-color: var(--gecko-warning-50, var(--gecko-warning-100)); }
 .gecko-adhoc-row-cancelled > td { color: var(--gecko-text-disabled); }
 .gecko-adhoc-row-cancelled .gecko-badge { opacity: 0.6; }
+
+/* ── Master Data → Customers: billing terms (card on the detail page, section in Edit) ── */
+.gecko-party-terms-card { padding: 24px; }
+.gecko-party-terms-title { font-weight: 700; font-size: 15px; margin-bottom: 16px; }
+.gecko-party-terms-view { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 20px; }
+.gecko-party-terms-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; align-items: start; }
+.gecko-party-terms-note { margin-bottom: 10px; font-size: 12px; }
+.gecko-party-terms-check { gap: 8px; font-size: 13px; align-self: end; padding-bottom: 8px; }
+.gecko-input-upper { text-transform: uppercase; }

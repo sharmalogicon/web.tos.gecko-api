@@ -10,7 +10,8 @@ import { Modal } from '@/components/ui/Modal';
 import { useApi } from '@/lib/api/use-api';
 import { useSession } from '@/lib/auth/session';
 import { ApiError } from '@/lib/api/problem';
-import { deleteParty, partyPath, updateParty, type PartyDetail } from '@/lib/api/parties';
+import { customerTermsOf, deleteParty, partyPath, updateParty, type PartyDetail } from '@/lib/api/parties';
+import { amount } from '@/lib/api/charges';
 import { PartyForm, formFromParty, localErrors, requestFromForm, type PartyFormValue } from '../_components/PartyForm';
 import { RoleBadge } from '../_components/RoleBadge';
 import { ContactsSection } from '../_components/ContactsSection';
@@ -137,6 +138,9 @@ export default function CustomerDetailPage() {
     return <div className="gecko-cell-meta" style={{ padding: 24 }}>{loading ? 'Loading customer…' : ''}</div>;
   }
 
+  const terms = customerTermsOf(party);
+  const isCustomer = party.roles.includes('CUSTOMER');
+
   const address = [party.address, party.address2, [party.city, party.state, party.postcode].filter(Boolean).join(' ')]
     .filter(Boolean).join('\n');
 
@@ -245,6 +249,26 @@ export default function CustomerDetailPage() {
               <Info label="Last updated" value={fmt(party.updatedAt)} />
             </div>
           </div>
+
+          {isCustomer && (
+            <div className="gecko-card gecko-party-terms-card">
+              <div className="gecko-party-terms-title">Billing terms</div>
+              <div className="gecko-party-terms-view">
+                <Info label="Payment term" value={terms?.defaultPaymentTerm ? (
+                  <span className={`gecko-badge ${terms.defaultPaymentTerm === 'CREDIT' ? 'gecko-badge-primary' : 'gecko-badge-success'}`}>
+                    {terms.defaultPaymentTerm === 'CREDIT' ? 'Credit customer'
+                      : terms.defaultPaymentTerm === 'CASH' ? 'Cash customer' : terms.defaultPaymentTerm}
+                  </span>
+                ) : null} />
+                <Info label="Credit days" value={terms?.creditTermDays == null ? null : `${terms.creditTermDays} days`} />
+                <Info label="Credit limit" mono value={terms?.creditLimit == null ? null
+                  : amount(terms.creditLimit, terms.creditLimitCurrency ?? party.defaultCurrency ?? 'THB')} />
+                <Info label="Tier" value={terms?.tierCode} mono />
+                <Info label="VAT registered" value={terms?.isVatRegistered == null ? null : terms.isVatRegistered ? 'Yes' : 'No'} />
+                <Info label="Withholding tax" value={terms?.withholdingTaxCode} mono />
+              </div>
+            </div>
+          )}
 
           <ContactsSection partyCode={party.partyCode} contacts={party.contacts} canEdit={canEdit} onChanged={reload} />
 

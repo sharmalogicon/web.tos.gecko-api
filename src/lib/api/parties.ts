@@ -102,6 +102,14 @@ export interface PartyDetail extends PartySummary {
    * Null = none set.
    */
   longStandingDays?: number | null;
+  /**
+   * The CUSTOMER role's billing terms (customer extension). Read from a
+   * `customer` / `customerExtension` block, or flat on the party — use
+   * customerTermsOf(), which says null when the API serves none of them.
+   */
+  customer?: Partial<CustomerTerms> | null;
+  customerExtension?: Partial<CustomerTerms> | null;
+  defaultPaymentTerm?: string | null;
   aliases: PartyAlias[];
   contacts: PartyContact[];
   createdAt: string;
@@ -145,10 +153,54 @@ export interface SavePartyRequest {
   longStandingDays?: number | null;
   /** max 100 */
   registrationNo?: string | null;
+  /** CUSTOMER billing terms — sent only for a customer whose terms the API serves. */
+  defaultPaymentTerm?: string;
+  /** 0–365; null clears it. */
+  creditTermDays?: number | null;
+  /** Null clears it. */
+  creditLimit?: number | null;
+  creditLimitCurrency?: string | null;
+  tierCode?: string;
+  isVatRegistered?: boolean;
+  /** A WITHHOLDING tax code; null = none. */
+  withholdingTaxCode?: string | null;
   /** 3-letter ISO 4217 code; unknown → 400. */
   defaultCurrency?: string | null;
   isActive?: boolean;
   rowVersion?: string;
+}
+
+/** A customer's billing terms, as the customer role stores them. */
+export interface CustomerTerms {
+  /** CASH | CREDIT */
+  defaultPaymentTerm: string | null;
+  creditTermDays: number | null;
+  creditLimit: number | null;
+  creditLimitCurrency: string | null;
+  tierCode: string | null;
+  isVatRegistered: boolean | null;
+  withholdingTaxCode: string | null;
+}
+
+/**
+ * The customer's billing terms, wherever the API puts them: a `customer` or
+ * `customerExtension` block, else flat on the party. Null when it serves none
+ * of them — the screen then says so instead of offering an edit that would be lost.
+ */
+export function customerTermsOf(p: PartyDetail): CustomerTerms | null {
+  const flat = p as unknown as Partial<CustomerTerms>;
+  const src: Partial<CustomerTerms> | null = p.customer ?? p.customerExtension
+    ?? ('defaultPaymentTerm' in p ? flat : null);
+  if (!src) return null;
+  return {
+    defaultPaymentTerm: src.defaultPaymentTerm ?? null,
+    creditTermDays: src.creditTermDays ?? null,
+    creditLimit: src.creditLimit ?? null,
+    creditLimitCurrency: src.creditLimitCurrency ?? null,
+    tierCode: src.tierCode ?? null,
+    isVatRegistered: src.isVatRegistered ?? null,
+    withholdingTaxCode: src.withholdingTaxCode ?? null,
+  };
 }
 
 export interface PartyQuery {

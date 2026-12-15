@@ -1,7 +1,8 @@
 "use client";
 import React from 'react';
 import { ApiError } from '@/lib/api/problem';
-import { PARTY_ROLES, isThaiTaxId, type PartyDetail, type PartyRole, type SavePartyRequest } from '@/lib/api/parties';
+import { PARTY_ROLES, customerTermsOf, isThaiTaxId, type PartyDetail, type PartyRole, type SavePartyRequest } from '@/lib/api/parties';
+import { useCommercialVocabulary } from '@/lib/api/charge-codes';
 
 /** The editable fields, as strings — what the inputs hold. */
 export interface PartyFormValue {
@@ -26,6 +27,19 @@ export interface PartyFormValue {
   longStandingDays: string;
   roles: PartyRole[];
   isActive: boolean;
+  /**
+   * CUSTOMER billing terms. `termsServed` is false when the API returned none
+   * of them: the section is then read-only and nothing is sent, so an edit is
+   * never silently dropped.
+   */
+  termsServed: boolean;
+  paymentTerm: string;
+  creditTermDays: string;
+  creditLimit: string;
+  creditLimitCurrency: string;
+  tierCode: string;
+  isVatRegistered: boolean;
+  withholdingTaxCode: string;
 }
 
 export const EMPTY_PARTY: PartyFormValue = {
@@ -33,6 +47,8 @@ export const EMPTY_PARTY: PartyFormValue = {
   address: '', address2: '', city: '', state: '', postcode: '', phone: '', email: '',
   website: '', registrationNo: '', defaultCurrency: '', remarks: '', longStandingDays: '',
   roles: ['CUSTOMER'], isActive: true,
+  termsServed: false, paymentTerm: 'CASH', creditTermDays: '', creditLimit: '', creditLimitCurrency: '',
+  tierCode: '', isVatRegistered: true, withholdingTaxCode: '',
 };
 
 export function formFromParty(p: PartyDetail): PartyFormValue {
@@ -45,6 +61,36 @@ export function formFromParty(p: PartyDetail): PartyFormValue {
     remarks: p.remarks ?? '',
     longStandingDays: p.longStandingDays == null ? '' : String(p.longStandingDays),
     roles: p.roles, isActive: p.isActive,
+    ...termsFromParty(p),
+  };
+}
+
+function termsFromParty(p: PartyDetail) {
+  const t = customerTermsOf(p);
+  return {
+    termsServed: t !== null,
+    paymentTerm: t?.defaultPaymentTerm ?? 'CASH',
+    creditTermDays: t?.creditTermDays == null ? '' : String(t.creditTermDays),
+    creditLimit: t?.creditLimit == null ? '' : String(t.creditLimit),
+    creditLimitCurrency: t?.creditLimitCurrency ?? '',
+    tierCode: t?.tierCode ?? '',
+    isVatRegistered: t?.isVatRegistered ?? true,
+    withholdingTaxCode: t?.withholdingTaxCode ?? '',
+  };
+}
+
+/** The billing terms for the PUT body: only for a customer whose terms the API serves. */
+function termsRequest(f: PartyFormValue): Partial<SavePartyRequest> {
+  if (!f.termsServed || !f.roles.includes('CUSTOMER')) return {};
+  const limit = f.creditLimit.trim();
+  return {
+    defaultPaymentTerm: f.paymentTerm,
+    creditTermDays: f.creditTermDays.trim() ? Number(f.creditTermDays) : null,
+    creditLimit: limit ? Math.round(Number(limit) * 100) / 100 : null,
+    creditLimitCurrency: limit ? (f.creditLimitCurrency.trim().toUpperCase() || null) : null,
+    ...(f.tierCode.trim() ? { tierCode: f.tierCode.trim().toUpperCase() } : {}),
+    isVatRegistered: f.isVatRegistered,
+    withholdingTaxCode: f.withholdingTaxCode || null,
   };
 }
 
@@ -79,6 +125,7 @@ export function requestFromForm(f: PartyFormValue, rowVersion?: string): SavePar
       ? Number(f.longStandingDays) : undefined,
     roles: f.roles,
     isActive: f.isActive,
+    ...termsRequest(f),
     rowVersion,
   };
 }
@@ -103,6 +150,15 @@ export function localErrors(f: PartyFormValue, original?: PartyFormValue | null)
   if (currency && !/^[A-Za-z]{3}$/.test(currency)) errors.defaultCurrency = 'A 3-letter currency code, e.g. THB.';
   if (f.remarks.trim().length > 1000) errors.remarks = 'At most 1,000 characters.';
   if (f.roles.length === 0) errors.roles = 'Pick at least one role.';
+  if (f.termsServed && f.roles.includes('CUSTOMER')) {
+    const days = f.creditTermDays.trim();
+    if (days && !(/^\d+$/.test(days) && Number(days) <= 365)) errors.creditTermDays = '0 to 365 days.';
+    const limit = f.creditLimit.trim();
+    if (limit && !/^\d+(\.\d{1,2})?$/.test(limit)) errors.creditLimit = 'An amount of 0 or more, at most 2 decimals.';
+    const cur = f.creditLimitCurrency.trim();
+    if (cur && !/^[A-Za-z]{3}$/.test(cur)) errors.creditLimitCurrency = 'A 3-letter currency code, e.g. THB.';
+    if (f.tierCode.trim().length > 20) errors.tierCode = 'At most 20 characters.';
+  }
   return errors;
 }
 
@@ -231,6 +287,10 @@ export function PartyForm({ value, original, onChange, showErrors, apiError, mod
         </div>
       </div>
 
+      {mode === 'edit' && value.roles.includes('CUSTOMER') && (
+        <CustomerTermsSection value={value} set={set} err={err} />
+      )}
+
       <div>
         <SectionHead>Remarks</SectionHead>
         <Field label="Remarks" hint="Internal note — never printed on documents" error={err('remarks')}>
@@ -251,6 +311,72 @@ export function PartyForm({ value, original, onChange, showErrors, apiError, mod
           Active — inactive customers stay on file but are not offered for new work
         </label>
       )}
+    </div>
+  );
+}
+
+/**
+ * CUSTOMER BILLING TERMS — the customer role's payment term, credit and tax
+ * settings. Read-only (with a note) when the API does not serve them yet.
+ */
+function CustomerTermsSection({ value, set, err }: {
+  value: PartyFormValue;
+  set: (patch: Partial<PartyFormValue>) => void;
+  err: (name: string) => string | undefined;
+}) {
+  const { data: vocabulary } = useCommercialVocabulary();
+  const wht = (vocabulary?.taxCodes ?? []).filter(t => t.taxType === 'WITHHOLDING');
+  const off = !value.termsServed;
+  const cls = (name: string, extra = '') => `gecko-input${extra}${err(name) ? ' gecko-input-error' : ''}`;
+  return (
+    <div>
+      <SectionHead>Customer billing terms</SectionHead>
+      {off && (
+        <div className="gecko-cell-meta gecko-party-terms-note">
+          The API does not return this customer&apos;s billing terms yet, so they cannot be changed here.
+        </div>
+      )}
+      <div className="gecko-party-terms-grid">
+        <Field label="Payment term" error={err('defaultPaymentTerm')}>
+          <select className={cls('defaultPaymentTerm')} disabled={off} value={value.paymentTerm}
+            onChange={e => set({ paymentTerm: e.target.value })}>
+            <option value="CASH">Cash customer</option>
+            <option value="CREDIT">Credit customer</option>
+          </select>
+        </Field>
+        <Field label="Credit days" hint="0 to 365; blank = none" error={err('creditTermDays')}>
+          <input className={cls('creditTermDays', ' gecko-text-mono')} disabled={off} inputMode="numeric" maxLength={3}
+            placeholder="—" value={value.creditTermDays} onChange={e => set({ creditTermDays: e.target.value })} />
+        </Field>
+        <Field label="Credit limit" hint="Blank = no limit" error={err('creditLimit')}>
+          <input className={cls('creditLimit', ' gecko-text-mono')} disabled={off} inputMode="decimal"
+            placeholder="—" value={value.creditLimit} onChange={e => set({ creditLimit: e.target.value })} />
+        </Field>
+        <Field label="Credit limit currency" hint="Blank = the customer's currency" error={err('creditLimitCurrency')}>
+          <input className={cls('creditLimitCurrency', ' gecko-text-mono gecko-input-upper')} disabled={off} maxLength={3}
+            placeholder={value.defaultCurrency || 'THB'} value={value.creditLimitCurrency}
+            onChange={e => set({ creditLimitCurrency: e.target.value })} />
+        </Field>
+        <Field label="Tier" hint="e.g. STANDARD" error={err('tierCode')}>
+          <input className={cls('tierCode', ' gecko-text-mono gecko-input-upper')} disabled={off} maxLength={20}
+            placeholder="STANDARD" value={value.tierCode} onChange={e => set({ tierCode: e.target.value })} />
+        </Field>
+        <Field label="Withholding tax" error={err('withholdingTaxCode')}>
+          <select className={cls('withholdingTaxCode')} disabled={off} value={value.withholdingTaxCode}
+            onChange={e => set({ withholdingTaxCode: e.target.value })}>
+            <option value="">None</option>
+            {value.withholdingTaxCode && !wht.some(t => t.code === value.withholdingTaxCode) && (
+              <option value={value.withholdingTaxCode}>{value.withholdingTaxCode}</option>
+            )}
+            {wht.map(t => <option key={t.code} value={t.code}>{t.code} · {t.ratePct}%</option>)}
+          </select>
+        </Field>
+        <label className="gecko-row gecko-party-terms-check">
+          <input type="checkbox" disabled={off} checked={value.isVatRegistered}
+            onChange={e => set({ isVatRegistered: e.target.checked })} />
+          VAT registered
+        </label>
+      </div>
     </div>
   );
 }
