@@ -12,7 +12,8 @@ import { BoxesOnTop } from '@/components/yard/BoxesOnTop';
 import { useSession } from '@/lib/auth/session';
 import { useConditions } from '@/lib/api/lookups';
 import { formatContainerNo, shownFindings, type GateFinding } from '@/lib/api/tos';
-import { formatDateTime } from '@/lib/format';
+import { formatDateTime, formatTime } from '@/lib/format';
+import { holdFromFindings, type BoxHold } from '@/lib/api/gate-trips';
 import { GateField } from '../../_components/GateField';
 import { VasPanel } from './VasPanel';
 import { DamagePanel } from './DamagePanel';
@@ -49,8 +50,10 @@ interface EquipmentTypeRow { equipmentTypeId: string; typeCode: string; descript
 export function MoveCard({
   move, index, open, branchId, takenBoxes, takenSlots, onToggle, onChange, onRemove, onLook, onRecord,
   onPickBooking, onToggleVas, canRecord, walkInTypes, draftId, onPickWalkInBox, onMakeWalkIn,
-  walkInOnTruck, transactionAt,
+  walkInOnTruck, transactionAt, onReleaseHold,
 }: {
+  /** Another screen holds this box and the API says this user may release it. */
+  onReleaseHold?: (hold: BoxHold) => void;
   move: MoveDraft;
   index: number;
   /**
@@ -150,6 +153,8 @@ export function MoveCard({
    */
   const saidOnSave = shownFindings(move.result?.findings).filter(f => f.severity !== 'INFO');
   const findings = shownFindings(move.findings);
+  /** Another clerk's screen holds this box: from the refusal, else from a BOX_RESERVED finding. */
+  const heldElsewhere = move.heldElsewhere ?? holdFromFindings(move.findings, normaliseBox(move.containerNo) || null);
   /** The ticked services, as the menu prices them — for the summary line. */
   const vasOn = move.result ? [] : move.vasMenu.filter(v => !v.onStatement && move.vasTicked.includes(v.chargeCode));
   // Held and priced — not committed. The Save is what writes it.
@@ -475,7 +480,7 @@ export function MoveCard({
       )}
 
       {/* ── what the barrier said ───────────────────────────────────────── */}
-      {(findings.length > 0 || blocked.length > 0 || move.error || move.placeMessage) && (
+      {(findings.length > 0 || blocked.length > 0 || move.error || move.placeMessage || heldElsewhere) && (
         <div className="gecko-move-notes">
           {/* The place picked was taken, so the server moved to the next free
               one like it. News, not a fault — hence blue. */}
@@ -494,6 +499,21 @@ export function MoveCard({
           {!drop && err('skipPowerCharge') && (
             <div className="gecko-eirin-finding gecko-eirin-finding-block">
               <Icon name="alertCircle" size={13} /> <span>{err('skipPowerCharge')}</span>
+            </div>
+          )}
+          {heldElsewhere && (
+            <div className="gecko-eirin-finding gecko-eirin-finding-override gecko-boxhold">
+              <Icon name="lock" size={13} />
+              <span className="gecko-boxhold-text">
+                Held by {heldElsewhere.heldBy ?? 'another clerk'}
+                {heldElsewhere.expiresAt ? ` until ${formatTime(heldElsewhere.expiresAt)}` : ''}
+              </span>
+              {heldElsewhere.canRelease && onReleaseHold && (
+                <button type="button" className="gecko-btn gecko-btn-outline gecko-btn-sm gecko-boxhold-release"
+                  onClick={() => onReleaseHold(heldElsewhere)}>
+                  Release
+                </button>
+              )}
             </div>
           )}
           {blocked.map(h => (

@@ -111,7 +111,19 @@ export function requiredGateFields(
 /** Seal types the gate accepts. AGENT/CUSTOMER are Vector's "Agent Seal" / "Cust. Seal". */
 export const SEAL_TYPES = ["LINE", "SHIPPER", "CUSTOMS", "TERMINAL", "AGENT", "CUSTOMER"] as const;
 
-export interface GateFinding { code: string; message: string; severity: GateSeverity }
+export interface GateFinding {
+  code: string; message: string; severity: GateSeverity;
+  /**
+   * BOX_RESERVED only (owner 2026-12-15): the other screen's hold on the box —
+   * whose it is, until when, and whether THIS user may release it. Null/absent
+   * on every other finding.
+   */
+  boxReservationId?: string | null;
+  heldBy?: string | null;
+  heldByUserId?: string | null;
+  expiresAt?: string | null;
+  canRelease?: boolean | null;
+}
 
 /**
  * Findings a gate clerk sees.

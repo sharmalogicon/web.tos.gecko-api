@@ -25,6 +25,7 @@
  * any more. It remains for corrections and for other callers.
  */
 import { apiGet, apiSend } from './client';
+import { ApiError } from './problem';
 import type { GateFinding, GateTransactionRequest } from './tos';
 
 /* ── reserving a place ──────────────────────────────────────────────────── */
@@ -89,6 +90,90 @@ export const releaseBox = (boxReservationId: string, draftId: string) =>
  */
 export const listReservations = (branchId: string, draftId: string) =>
   apiGet<Reservation[]>(`${RESERVATIONS_PATH}?branchId=${encodeURIComponent(branchId)}&draftId=${encodeURIComponent(draftId)}`);
+
+/* ── a box another screen holds (owner 2026-12-15) ──────────────────────── */
+
+/**
+ * ANOTHER CLERK'S SCREEN HOLDS THIS BOX.
+ *
+ * Refused with BOX_RESERVED, the server now says whose screen it is, until
+ * when, and whether this user may release it (`tos.gate.hold.release`, or
+ * `tos.gate.override`). `canRelease` is the server's answer and the only one:
+ * the screen never works it out from the user's rights.
+ */
+export interface BoxHold {
+  boxReservationId: string;
+  containerNo: string | null;
+  heldBy: string | null;
+  heldByUserId: string | null;
+  expiresAt: string | null;
+  canRelease: boolean;
+}
+
+const holdOf = (src: Partial<Record<keyof BoxHold, unknown>>, containerNo: string | null): BoxHold | null =>
+  typeof src.boxReservationId === 'string' && src.boxReservationId
+    ? {
+      boxReservationId: src.boxReservationId,
+      containerNo: (src.containerNo as string | null | undefined) ?? containerNo,
+      heldBy: (src.heldBy as string | null | undefined) ?? null,
+      heldByUserId: (src.heldByUserId as string | null | undefined) ?? null,
+      expiresAt: (src.expiresAt as string | null | undefined) ?? null,
+      canRelease: src.canRelease === true,
+    }
+    : null;
+
+/** The hold carried on a BOX_RESERVED finding (preflight, Record, Save), if any. */
+export const holdFromFindings = (findings: readonly GateFinding[] | null | undefined, containerNo: string | null) => {
+  const f = (findings ?? []).find(x => x.code === 'BOX_RESERVED' && x.boxReservationId);
+  return f ? holdOf(f as Partial<Record<keyof BoxHold, unknown>>, containerNo) : null;
+};
+
+/** True when a refusal is "another screen holds this box", at the top level or on a finding. */
+export const isBoxReserved = (problem: ApiError) =>
+  problem.extension<string>('code') === 'BOX_RESERVED'
+  || (problem.extension<GateFinding[]>('findings') ?? []).some(f => f.code === 'BOX_RESERVED');
+
+/** The hold on a BOX_RESERVED refusal: on the top level, else on its finding. */
+export function holdFromProblem(problem: ApiError, containerNo: string | null): BoxHold | null {
+  const top = holdOf({
+    boxReservationId: problem.extension('boxReservationId'),
+    heldBy: problem.extension('heldBy') ?? problem.extension('reservedByName'),
+    heldByUserId: problem.extension('heldByUserId') ?? problem.extension('reservedBy'),
+    expiresAt: problem.extension('expiresAt'),
+    canRelease: problem.extension('canRelease'),
+  }, containerNo);
+  return top ?? holdFromFindings(problem.extension<GateFinding[]>('findings'), containerNo);
+}
+
+interface ByBoxHold extends BoxHold { isYours: boolean }
+
+/**
+ * Who holds this box right now — for a refusal that came back as words only,
+ * and to refresh before releasing. Null when no screen holds it any more (404):
+ * Record will simply go through.
+ */
+export async function findBoxHold(branchId: string, containerNo: string, draftId: string): Promise<BoxHold | null> {
+  try {
+    const h = await apiGet<ByBoxHold>(`${RESERVATIONS_PATH}/by-box?branchId=${encodeURIComponent(branchId)}`
+      + `&containerNo=${encodeURIComponent(containerNo)}&draftId=${encodeURIComponent(draftId)}`);
+    // Our own hold is not "another clerk's": the row's own remove gives it back.
+    return h.isYours ? null : holdOf(h as unknown as Partial<Record<keyof BoxHold, unknown>>, containerNo);
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 404) return null;
+    throw e;
+  }
+}
+
+/**
+ * RELEASE ANOTHER SCREEN'S HOLD (tos.gate.hold.release). The other clerk's
+ * screen loses the box; the release is on the audit trail with the reason.
+ *
+ * 204 also when it had already lapsed or been released; 404 when it is gone.
+ * 403 HOLD_RELEASE_FORBIDDEN when the right was taken away since the page loaded.
+ */
+export const releaseHeldBox = (boxReservationId: string, draftId: string, reason: string) =>
+  apiSend<void>('DELETE', `${RESERVATIONS_PATH}/${encodeURIComponent(boxReservationId)}?draftId=${encodeURIComponent(draftId)}`
+    + (reason.trim() ? `&reason=${encodeURIComponent(reason.trim())}` : ''));
 
 /* ── the Save ───────────────────────────────────────────────────────────── */
 

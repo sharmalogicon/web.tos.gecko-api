@@ -13617,3 +13617,9 @@ th.gecko-cell-tight {
 .gecko-party-terms-note { margin-bottom: 10px; font-size: 12px; }
 .gecko-party-terms-check { gap: 8px; font-size: 13px; align-self: end; padding-bottom: 8px; }
 .gecko-input-upper { text-transform: uppercase; }
+
+/* ── Gate In: a box another clerk's screen holds (BOX_RESERVED) ── */
+.gecko-boxhold { align-items: center; }
+.gecko-boxhold-text { flex: 1; }
+.gecko-boxhold-release { margin-left: auto; flex-shrink: 0; }
+.gecko-boxhold-confirm { display: flex; flex-direction: column; gap: 12px; }

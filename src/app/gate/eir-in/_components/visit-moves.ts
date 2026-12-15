@@ -20,7 +20,7 @@
 import type {
   GateFinding, GatePreflight, GateTransactionRequest, TripType,
 } from '@/lib/api/tos';
-import { vasOnStatement, type TripDamage, type TripRowResult, type VasOption } from '@/lib/api/gate-trips';
+import { vasOnStatement, type BoxHold, type TripDamage, type TripRowResult, type VasOption } from '@/lib/api/gate-trips';
 import { directionOfTrip, numberOrNull, requiredGateFields, textOrNull } from '@/lib/api/tos';
 import type { WalkInOrderType } from '@/lib/api/walk-in';
 import { formatDateTime, formatDayMonth, formatDayMonthTime } from '@/lib/format';
@@ -256,6 +256,11 @@ export interface MoveDraft {
   boxReservationId: string | null;
   /** When the hold lapses unless renewed — shown on the row. */
   holdExpiresAt: string | null;
+  /**
+   * ANOTHER screen holds this box (BOX_RESERVED): whose, until when, and
+   * whether this user may release it. Null when nobody else holds it.
+   */
+  heldElsewhere?: BoxHold | null;
   placeMessage: string | null;
 
   saving: boolean;

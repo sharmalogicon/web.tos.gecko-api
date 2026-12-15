@@ -12,9 +12,10 @@ import {
   type GateFinding, type GatePreflight,
 } from '@/lib/api/tos';
 import {
-  overTruckLimit, reserveBox, saveTrip, vasOnStatement,
-  type TripRefusalRow, type TripSaveResult, type VasOption,
+  findBoxHold, holdFromProblem, isBoxReserved, overTruckLimit, releaseHeldBox, reserveBox, saveTrip, vasOnStatement,
+  type BoxHold, type TripRefusalRow, type TripSaveResult, type VasOption,
 } from '@/lib/api/gate-trips';
+import { Modal } from '@/components/ui/Modal';
 import { TruckVisitCard } from './_components/TruckVisitCard';
 import { MoveCard } from './_components/MoveCard';
 import { GatePaymentPanel } from './_components/GatePaymentPanel';
@@ -490,10 +491,25 @@ export default function GateInPage() {
    * lane taking the place, and it checks the box against the yard rules now
    * rather than at Save, with the truck already at the barrier (§24.2).
    */
+  /**
+   * WHO HOLDS THE BOX, from a BOX_RESERVED refusal. The refusal carries the
+   * hold; one that came back as words only is asked for it (`/by-box`).
+   */
+  const learnHold = useCallback(async (key: string, containerNo: string | null, problem: ApiError) => {
+    let hold = holdFromProblem(problem, containerNo);
+    if (!hold && containerNo && branchId) hold = await findBoxHold(branchId, containerNo, draftId).catch(() => null);
+    patchMove(key, { heldElsewhere: hold });
+  }, [branchId, draftId, patchMove]);
+
+  const [releasing, setReleasing] = useState<{ key: string; hold: BoxHold } | null>(null);
+  const [releaseReason, setReleaseReason] = useState('');
+  const [releaseBusy, setReleaseBusy] = useState(false);
+  const [releaseError, setReleaseError] = useState<ApiError | null>(null);
+
   const record = useCallback(async (key: string) => {
     const row = moves.find(m => m.key === key);
     if (!branchId || !row || row.saving || row.result) return;
-    patchMove(key, { saving: true, error: null, placeMessage: null });
+    patchMove(key, { saving: true, error: null, placeMessage: null, heldElsewhere: null });
     setTruckError(null);
     try {
       // What the hold changed about the row, carried to the pricing directly:
@@ -528,6 +544,9 @@ export default function GateInPage() {
         saving: false, reserved: false, error: problem,
         findings: Array.isArray(refused) ? refused.filter(f => f.code !== 'NO_ASSIGNMENT') : [],
       });
+      // Another clerk's screen holds the box: say whose, and offer Release
+      // when the server says this user may (owner 2026-12-15).
+      if (isBoxReserved(problem)) void learnHold(key, normaliseBox(row.containerNo) || null, problem);
       // BOX_REFUSED carries the rules the box broke, shown on the row itself.
       // The others are one sentence the clerk acts on.
       if (code !== 'BOX_REFUSED') {
@@ -535,7 +554,38 @@ export default function GateInPage() {
       }
       setOpenKey(key);
     }
-  }, [branchId, draftId, moves, patchMove, priceRow, toast]);
+  }, [branchId, draftId, learnHold, moves, patchMove, priceRow, toast]);
+
+  /**
+   * RELEASE ANOTHER CLERK'S HOLD, then Record this row again so the box is
+   * held for THIS truck. 404 (already gone) is the same outcome as 204.
+   */
+  const releaseHold = useCallback(async () => {
+    if (!releasing) return;
+    const { key, hold } = releasing;
+    setReleaseBusy(true);
+    setReleaseError(null);
+    try {
+      await releaseHeldBox(hold.boxReservationId, draftId, releaseReason);
+    } catch (e) {
+      const problem = e instanceof ApiError ? e : new ApiError(0, 'The hold could not be released.');
+      if (problem.status !== 404) {
+        // 403 HOLD_RELEASE_FORBIDDEN: the right went since the page loaded — no more button.
+        if (problem.extension<string>('code') === 'HOLD_RELEASE_FORBIDDEN' || problem.status === 403) {
+          patchMove(key, { heldElsewhere: { ...hold, canRelease: false } });
+        }
+        setReleaseError(problem);
+        setReleaseBusy(false);
+        return;
+      }
+    }
+    setReleaseBusy(false);
+    setReleasing(null);
+    setReleaseReason('');
+    toast.toast({ variant: 'success', title: `${hold.containerNo ?? 'The box'} released.` });
+    patchMove(key, { heldElsewhere: null, error: null });
+    await record(key);
+  }, [draftId, patchMove, record, releaseReason, releasing, toast]);
 
   /**
    * SAVE — the whole truck, in one call, with the money.
@@ -641,6 +691,18 @@ export default function GateInPage() {
       }
 
       setSaveError(problem);
+      // BOX_RESERVED on the Save names no row: it is the row whose box the
+      // message names. The hold goes on that row, with its Release.
+      if (isBoxReserved(problem)) {
+        const held = rows.find(m => {
+          const box = normaliseBox(m.containerNo);
+          return !!box && problem.message.toUpperCase().includes(box);
+        });
+        if (held) {
+          patchMove(held.key, { error: problem });
+          void learnHold(held.key, normaliseBox(held.containerNo), problem);
+        }
+      }
       // Each refusal belongs on its own row, not in one banner the clerk has to
       // match against five boxes. Nothing was charged in any of these.
       /**
@@ -663,7 +725,7 @@ export default function GateInPage() {
     } finally {
       setSaving(false);
     }
-  }, [branchId, cashTotal, draftId, idempotencyKey, moves, nett, payerName, saving, toast, truck, wht]);
+  }, [branchId, cashTotal, draftId, idempotencyKey, learnHold, moves, nett, patchMove, payerName, saving, toast, truck, wht]);
 
   const startAnother = () => {
     setMoves([]); setVisit(null); setResult(null); setOpenKey(null);
@@ -883,6 +945,7 @@ export default function GateInPage() {
                   onRemove={() => setMoves(rows => rows.filter(r => r.key !== m.key))}
                   onLook={() => look(m.key)}
                   onRecord={() => record(m.key)}
+                  onReleaseHold={hold => { setReleasing({ key: m.key, hold }); setReleaseReason(''); setReleaseError(null); }}
                   onToggleVas={code => void toggleVas(m.key, code)}
                 />
               ))}
@@ -909,6 +972,31 @@ export default function GateInPage() {
           onSave={() => void save(false)}
         />
       </div>
+
+      {releasing && (
+        <Modal isOpen onClose={() => !releaseBusy && setReleasing(null)} size="sm"
+          title={`Release ${releasing.hold.containerNo ?? 'this box'} from ${releasing.hold.heldBy ?? 'another clerk'}'s truck?`}
+          footer={
+            <>
+              <button type="button" className="gecko-btn gecko-btn-outline gecko-btn-sm" disabled={releaseBusy}
+                onClick={() => setReleasing(null)}>Cancel</button>
+              <button type="button" className="gecko-btn gecko-btn-danger gecko-btn-sm" disabled={releaseBusy}
+                onClick={() => void releaseHold()}>{releaseBusy ? 'Releasing…' : 'Release'}</button>
+            </>
+          }>
+          <div className="gecko-boxhold-confirm">
+            <div>Their screen will lose this box.</div>
+            <ErrorBanner error={releaseError} />
+            <div className="gecko-form-group">
+              <label className="gecko-form-label">Reason (optional)</label>
+              <input className="gecko-input" maxLength={400} autoFocus value={releaseReason}
+                placeholder="e.g. Their screen was left open" disabled={releaseBusy}
+                onChange={e => setReleaseReason(e.target.value)}
+                onKeyDown={e => { if (e.key === 'Enter') void releaseHold(); }} />
+            </div>
+          </div>
+        </Modal>
+      )}
 
       {typeAsk && (
         <TypeChangeDialog
