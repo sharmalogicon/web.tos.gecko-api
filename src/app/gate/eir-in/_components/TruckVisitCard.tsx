@@ -6,6 +6,7 @@ import { PartyPicker } from '@/components/ui/PartyPicker';
 import { useTruckCategories } from '@/lib/api/lookups';
 import { backDateIssue, type TruckDetails } from './visit-moves';
 import { localInputValue } from '@/lib/format';
+import { DateField } from '@/components/ui/DateField';
 
 /**
  * Step 1 — the truck and its driver.
@@ -33,7 +34,7 @@ export function TruckVisitCard({
 }: {
   truck: TruckDetails;
   onChange: (patch: Partial<TruckDetails>) => void;
-  /** True once a move has opened the visit — the server owns the truck now. */
+  /** True once the Save has opened the visit — the server owns the truck now. */
   locked: boolean;
   visitNo: string | null;
   modeLabel: string;
@@ -133,12 +134,15 @@ export function TruckVisitCard({
             carries was at the gate at the same moment, so this sits here and
             not on a row. Frozen once the visit is open, because by then the
             server owns the arrival time. */}
-        <GateField label="Gate date &amp; time" required
+        {/* Two columns: a date and a 24-hour time side by side do not fit in one. */}
+        <GateField label="Gate date &amp; time" required span={2}
           error={fieldError('transactionAt') ?? fieldError('truck.arrivedAt') ?? clockIssue ?? undefined}>
-          <input className="gecko-input" type="datetime-local" value={truck.transactionAt}
-            disabled={locked}
-            max={localInputValue(now)}
-            onChange={e => onChange({ transactionAt: e.target.value })} />
+          {/* 24-hour, whatever the PC's language: a native datetime-local box
+              shows AM/PM on one set to US English (owner 2026-12-15). */}
+          <DateField withTime value={truck.transactionAt} disabled={locked}
+            max={localInputValue(now).slice(0, 10)} invalid={!!(fieldError('transactionAt') ?? fieldError('truck.arrivedAt') ?? clockIssue)}
+            aria-label="Gate date"
+            onChange={v => onChange({ transactionAt: v })} />
         </GateField>
 
       </div>

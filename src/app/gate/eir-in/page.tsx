@@ -774,7 +774,13 @@ export default function GateInPage() {
           <TruckVisitCard
             truck={{ ...truck, truckCategoryCode }}
             onChange={patch => setTruck(t => ({ ...t, ...patch }))}
-            locked={moves.length > 0 || !!result}
+            // Locked once SAVED, not once a box is added (owner 2026-12-15:
+            // "should be able to backdate"). Since the one-POST Save nothing
+            // opens the visit before Save, so a draft box is no reason to
+            // freeze the truck or its clock. Counting draft rows greyed out the
+            // date the moment a clerk keyed a box, i.e. always before they got
+            // to it, and every gate-in went in at "now".
+            locked={!!result}
             visitNo={visit?.visitNo ?? null}
             modeLabel={MODE_LABELS[mode]}
             fieldError={f => truckError?.forField(f)}

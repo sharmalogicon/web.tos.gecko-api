@@ -3,6 +3,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from './Icon';
 import { formatDate } from '@/lib/format';
+import { TimeField } from './TimeField';
 
 /**
  * THE date control for this app.
@@ -37,7 +38,10 @@ export interface DateFieldProps {
   disabled?: boolean;
   readOnly?: boolean;
   style?: React.CSSProperties;
-  /** Show an HH:mm input beside the calendar (replaces datetime-local). */
+  /**
+   * Show a 24-hour HH:mm box beside the calendar. Use this, never a native
+   * datetime-local or time input: those show AM/PM on a PC set to US English.
+   */
   withTime?: boolean;
   /** Earliest selectable day, 'yyyy-MM-dd'. */
   min?: string;
@@ -261,13 +265,16 @@ export function DateField({
         </div>
 
         {withTime && (
-          <input
-            type="time"
+          <TimeField
             aria-label={ariaLabel ? `${ariaLabel} time` : 'Time'}
             className={`gecko-datefield-time ${sm ? 'gecko-datefield-sm' : ''}`}
             value={timePart}
             disabled={locked}
-            onChange={e => onChange(joinDateTime(datePart, e.target.value, withTime))}
+            invalid={invalid}
+            // A time keyed before a day is today's, rather than lost.
+            onChange={t => onChange(t || datePart
+              ? joinDateTime(datePart || dayKey(today.getFullYear(), today.getMonth(), today.getDate()), t, withTime)
+              : '')}
           />
         )}
       </div>

@@ -8,6 +8,7 @@ import {
   type AutoScheduledReport, type ScheduleFrequency, type ReportDef,
 } from '@/lib/reports-catalog';
 import { formatDateTime } from '@/lib/format';
+import { TimeField } from '@/components/ui/TimeField';
 
 const FREQ_LABEL: Record<ScheduleFrequency, string> = {
   daily: 'Daily', weekly: 'Weekly', monthly: 'Monthly',
@@ -367,7 +368,7 @@ function CreateScheduleModal({ onCancel, onCreate }: {
             )}
             <div className="gecko-field">
               <div className="gecko-field-label">Time</div>
-              <input type="time" className="gecko-input" value={time} onChange={e => setTime(e.target.value)} />
+              <TimeField className="gecko-input" value={time} onChange={setTime} aria-label="Time" />
             </div>
           </div>
 

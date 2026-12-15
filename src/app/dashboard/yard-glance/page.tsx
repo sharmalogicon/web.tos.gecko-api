@@ -153,7 +153,7 @@ const LENS_OPTIONS: { value: Lens; label: string; icon: string }[] = [
 /** TEU comes back as a decimal: 1.5 for a 20' + a 40', and 12 flat for twelve 20s. */
 const teu = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 
-const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const clock = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 
 export default function YardGlancePage() {
   // useSearchParams needs a boundary: the yard, the block and a search are all

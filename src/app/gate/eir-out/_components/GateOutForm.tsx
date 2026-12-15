@@ -23,13 +23,15 @@ import { BoxesOnTop } from '@/components/yard/BoxesOnTop';
 import { GateField } from '../../_components/GateField';
 import { TruckInYardPicker, type OpenVisit } from '../../_components/TruckInYardPicker';
 import {
-  blankGateOutTruck, isBlocked, releaseIssues, releaseToTripRow, rowFor, yardChooses,
+  blankGateOutTruck, gateOutClockIssue, isBlocked, releaseIssues, releaseToTripRow, rowClockIssue, rowFor, yardChooses,
   type GateOutTruck, type ReleaseRow,
 } from './gate-out-draft';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
 import { AuditLogSection } from '@/components/audit/AuditLogSection';
 import { WINDOW_PERMISSIONS } from '@/lib/api/window';
 import { truckReceipts, useGateOutReceipts } from './gate-out-receipts';
+import { DateField } from '@/components/ui/DateField';
+import { instantFromLocalInput, localInputValue } from '@/lib/format';
 import { GateOutReprints, RowCouponLink } from './GateOutReprints';
 
 /**
@@ -95,6 +97,14 @@ export function GateOutForm() {
   const [idempotencyKey, setIdempotencyKey] = useState<string | null>(null);
   const [result, setResult] = useState<TripSaveResult | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
+  /**
+   * When the boxes left, as the clerk keys it: 'yyyy-MM-ddTHH:mm' in the
+   * clerk's own clock. Starts at now for each truck picked; wound back for a
+   * gate-out keyed late off paper. One time for the whole release.
+   */
+  const [gateAt, setGateAt] = useState(() => localInputValue());
+  /** When this truck came in. A box cannot leave on it before that. */
+  const [arrivedAt, setArrivedAt] = useState<string | null>(null);
 
   const patchRow = useCallback((key: string, p: Partial<ReleaseRow>) => {
     setRows(rs => rs.map(r => (r.key === key ? { ...r, ...p } : r)));
@@ -102,6 +112,13 @@ export function GateOutForm() {
 
   const outstanding = rows.filter(r => !r.releasedEirNo);
   const ready = outstanding.filter(r => releaseIssues(r).length === 0);
+  const clockIssue = gateOutClockIssue(gateAt, arrivedAt);
+  const rowClock = ready.map(r => rowClockIssue(r, gateAt)).find(Boolean) ?? null;
+  /** The server names the row's time field (rows[0].move.transactionAt): shown on the one box. */
+  const serverClock = error
+    ? Object.entries(error.fieldErrors).find(([k]) => /transactionAt$|arrivedAt$/i.test(k))?.[1]?.[0]
+    : undefined;
+  const timeIssue = serverClock ?? clockIssue ?? rowClock;
 
   /** Pick the truck, then read its visit for the pick-ups it came for. */
   const pickTruck = useCallback(async (v: OpenVisit) => {
@@ -120,10 +137,13 @@ export function GateOutForm() {
     setError(null);
     setIdempotencyKey(null);
     resetPaid();
+    setGateAt(localInputValue());
+    setArrivedAt(v.arrivedAt ?? v.gateInAt ?? null);
     setLoadingVisit(true);
     try {
       const visit = await apiGet<TruckVisit & { pickups?: VisitPickup[] }>(
         `/api/tos/gate/visits/${v.truckVisitId}`);
+      setArrivedAt(visit.arrivedAt ?? visit.gateInAt ?? null);
       const planned = (visit.pickups ?? []).filter(isPlanned).map(rowFor);
       setRows(planned);
       void resolvePaid(v.truckVisitId, planned);
@@ -162,7 +182,7 @@ export function GateOutForm() {
 
   /** Release every row that is ready, in one call. */
   const release = useCallback(async () => {
-    if (!branchId || saving || ready.length === 0) return;
+    if (!branchId || saving || ready.length === 0 || clockIssue || rowClock) return;
     setSaving(true);
     setError(null);
     const key = idempotencyKey ?? crypto.randomUUID();
@@ -174,7 +194,7 @@ export function GateOutForm() {
         // The visit, not a truck block: this truck is already inside, and
         // naming it again would open a second visit for one arrival.
         truckVisitId: truck.truckVisitId,
-        rows: ready.map(r => releaseToTripRow(r, branchId)),
+        rows: ready.map(r => releaseToTripRow(r, branchId, instantFromLocalInput(gateAt))),
       }, key);
 
       setResult(answer);
@@ -207,7 +227,7 @@ export function GateOutForm() {
     } finally {
       setSaving(false);
     }
-  }, [branchId, idempotencyKey, ready, saving, toast, truck.truckVisitId]);
+  }, [branchId, clockIssue, gateAt, idempotencyKey, ready, rowClock, saving, toast, truck.truckVisitId]);
 
   /** The truck leaves. Refused while it still has a box to collect. */
   async function depart() {
@@ -242,6 +262,7 @@ export function GateOutForm() {
   const clear = () => {
     setTruck(blankGateOutTruck());
     setRows([]); setResult(null); setError(null); setIdempotencyKey(null);
+    setGateAt(localInputValue()); setArrivedAt(null);
     paid.reset();
   };
 
@@ -315,6 +336,14 @@ export function GateOutForm() {
               truck is holding up a lane. */}
           <GateField label="Mobile" frozen>
             <div className="gecko-readonly-value gecko-text-mono">{truck.driverMobile || '—'}</div>
+          </GateField>
+          {/* Back-dating (owner 2026-12-15): no floor, 24-hour, the same box as
+              Gate In. Fixed once every box on the truck is released. */}
+          <GateField label="Gate date &amp; time" required span={2} error={timeIssue ?? undefined}>
+            <DateField withTime value={gateAt} disabled={!picked || outstanding.length === 0}
+              max={localInputValue().slice(0, 10)} invalid={!!timeIssue}
+              aria-label="Gate out date"
+              onChange={v => { setGateAt(v); setIdempotencyKey(null); }} />
           </GateField>
         </div>
       </div>
@@ -467,7 +496,7 @@ export function GateOutForm() {
               )}
               {outstanding.length > 0 && (
                 <button className="gecko-btn gecko-btn-primary gecko-btn-sm"
-                  disabled={saving || ready.length === 0} onClick={release}>
+                  disabled={saving || ready.length === 0 || !!clockIssue || !!rowClock} onClick={release}>
                   <Icon name="check" size={13} />
                   {saving ? 'Releasing…' : `Release ${ready.length} box${ready.length === 1 ? '' : 'es'}`}
                 </button>

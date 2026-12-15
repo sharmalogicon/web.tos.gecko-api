@@ -339,7 +339,7 @@ export default function IntegrationsPage() {
               <span className="gecko-pill gecko-pill-warning">Unsaved changes</span>
             )}
             {!isDirty && config.savedAt && (
-              <span className="gecko-pill gecko-pill-success">Saved {new Date(config.savedAt).toLocaleTimeString()}</span>
+              <span className="gecko-pill gecko-pill-success">Saved {new Date(config.savedAt).toLocaleTimeString('en-GB', { hourCycle: 'h23' })}</span>
             )}
           </div>
           <div className="gecko-page-subtitle">

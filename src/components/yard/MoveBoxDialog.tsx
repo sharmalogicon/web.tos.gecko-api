@@ -13,6 +13,7 @@ import {
 } from '@/lib/api/yard-map';
 import { SlotPicker } from './SlotPicker';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
+import { DateField } from '@/components/ui/DateField';
 
 /**
  * MOVE A BOX THAT IS ALREADY IN THE DEPOT.
@@ -284,8 +285,8 @@ export function MoveBoxDialog({ location, onClose, onMoved, onMoveInstead }: {
           </div>
           <div className="gecko-field">
             <label className="gecko-field-label">When</label>
-            <input className="gecko-input gecko-input-sm" type="datetime-local" value={when}
-              disabled={saving} onChange={e => setWhen(e.target.value)} />
+            <DateField withTime size="sm" value={when} disabled={saving} aria-label="When"
+              onChange={setWhen} />
             {error?.forField('movedAt') && <div className="gecko-field-error">{error.forField('movedAt')}</div>}
           </div>
         </div>

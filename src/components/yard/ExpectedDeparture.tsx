@@ -8,6 +8,7 @@ import { formatDateTime, instantFromLocalInput, localInputValue } from '@/lib/fo
 import { formatContainerNo } from '@/lib/api/tos';
 import { departureSourceLabel, setExpectedDeparture } from '@/lib/api/yard-work';
 import type { DepartureSource } from '@/lib/api/yard-map';
+import { DateField } from '@/components/ui/DateField';
 
 /**
  * WHEN THIS BOX IS EXPECTED TO LEAVE, and who says so.
@@ -117,8 +118,8 @@ function EditDeparture({ branchId, containerNo, at, note, onClose, onSaved }: {
       <div className="gecko-stack gecko-sheet">
         <div className="gecko-field">
           <label className="gecko-field-label">Expected out *</label>
-          <input className="gecko-input" type="datetime-local" value={when} disabled={!!saving}
-            aria-label="Expected departure" onChange={e => setWhen(e.target.value)} />
+          <DateField withTime value={when} disabled={!!saving}
+            aria-label="Expected departure" onChange={setWhen} />
         </div>
         <div className="gecko-field">
           <label className="gecko-field-label">Note</label>

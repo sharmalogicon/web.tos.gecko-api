@@ -149,7 +149,7 @@ export function ReportParamsDrawer({ report, onClose, onGenerate, busy, problem 
     const from = new Date(today);
     from.setDate(from.getDate() - 30);
     // A timed report opens on the whole of each day; the clerk narrows to the
-    // shift. `datetime-local` will not accept a bare date.
+    // shift. The from/to carry a time, so a bare date will not do.
     const thisYear = String(today.getFullYear());
     setVals(report.dateTime
       ? { ...BLANK, year: thisYear, dateFrom: `${dayOf(from)}T00:00`, dateTo: `${dayOf(today)}T23:59` }
@@ -327,12 +327,10 @@ export function ReportParamsDrawer({ report, onClose, onGenerate, busy, problem 
               <div className="gecko-report-pair">
                 {report.dateTime ? (
                   <>
-                    <input type="datetime-local" className="gecko-input gecko-input-sm"
-                      aria-label="From" value={vals.dateFrom}
-                      onChange={e => set('dateFrom', e.target.value)} />
-                    <input type="datetime-local" className="gecko-input gecko-input-sm"
-                      aria-label="To" value={vals.dateTo}
-                      onChange={e => set('dateTo', e.target.value)} />
+                    <DateField withTime size="sm" aria-label="From" value={vals.dateFrom}
+                      onChange={v => set('dateFrom', v)} />
+                    <DateField withTime size="sm" aria-label="To" value={vals.dateTo}
+                      onChange={v => set('dateTo', v)} />
                   </>
                 ) : (
                   <>

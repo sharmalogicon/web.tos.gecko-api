@@ -3650,6 +3650,7 @@ input[type="checkbox"].gecko-toggle.gecko-toggle-sm:checked::after { transform: 
 
 .gecko-datefield-trigger {
   flex: 1;
+  min-width: 0;            /* shrink inside a narrow cell rather than spill out of it */
   display: flex;
   align-items: center;
   gap: 8px;
@@ -3680,7 +3681,7 @@ input[type="checkbox"].gecko-toggle.gecko-toggle-sm:checked::after { transform: 
 .gecko-datefield-icon { color: var(--gecko-text-secondary); flex-shrink: 0; transition: color var(--gecko-transition-fast); }
 .gecko-datefield-trigger-open .gecko-datefield-icon { color: var(--gecko-primary-500); }
 
-.gecko-datefield-value { flex: 1; white-space: nowrap; color: var(--gecko-text-primary); }
+.gecko-datefield-value { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--gecko-text-primary); }
 .gecko-datefield-value-empty { color: var(--gecko-text-disabled); }
 
 .gecko-datefield-clear {
@@ -3696,7 +3697,8 @@ input[type="checkbox"].gecko-toggle.gecko-toggle-sm:checked::after { transform: 
 .gecko-datefield-clear:hover { color: var(--gecko-text-secondary); }
 
 .gecko-datefield-time {
-  width: 86px;
+  width: 72px;             /* 'HH:mm', 24-hour: five digits, no AM/PM */
+  flex-shrink: 0;
   height: 34px;
   padding-inline: 10px;
   border: 1.5px solid var(--gecko-border);

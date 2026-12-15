@@ -106,7 +106,7 @@ const placementOf = (b: YardBlock): YardBlockPlacement => ({
   rowVersion: b.rowVersion,
 });
 
-const clock = (d: Date) => d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const clock = (d: Date) => d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 
 export default function YardZonesPage() {
   const { branch, yards, yard: headerYard } = useFacility();

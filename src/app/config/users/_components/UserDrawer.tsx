@@ -144,7 +144,7 @@ export function UserDrawer({ user, roles, onClose, onChanged }: {
                 <span className={`gecko-pill gecko-pill-${statusTone(shown.status)}`}>{statusLabel(shown.status)}</span>
                 {shown.lockedUntil && <span className="gecko-pill gecko-pill-warning">Locked</span>}
                 <span className="gecko-cell-meta">
-                  {shown.lastLoginAt ? `Last signed in ${new Date(shown.lastLoginAt).toLocaleString()}` : 'Never signed in'}
+                  {shown.lastLoginAt ? `Last signed in ${new Date(shown.lastLoginAt).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short', hourCycle: 'h23' })}` : 'Never signed in'}
                 </span>
               </div>
 

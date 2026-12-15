@@ -19,7 +19,8 @@ import type { GateFinding, GatePreflight } from '@/lib/api/tos';
 import { textOrNull } from '@/lib/api/tos';
 import type { TripRow, VisitPickup } from '@/lib/api/gate-trips';
 import type { ApiError } from '@/lib/api/problem';
-import { DEFAULT_CONDITION } from '../../eir-in/_components/visit-moves';
+import { DEFAULT_CONDITION, backDateIssue } from '../../eir-in/_components/visit-moves';
+import { formatDateTime } from '@/lib/format';
 
 /** The truck, read off its visit. Nothing here is typed by the clerk. */
 export interface GateOutTruck {
@@ -101,12 +102,49 @@ export function releaseIssues(r: ReleaseRow): string[] {
 
 export const isBlocked = (r: ReleaseRow) => r.findings.some(f => f.severity === 'BLOCK');
 
+/**
+ * BACK-DATING A GATE-OUT (owner 2026-12-15).
+ *
+ * The clerk keys yesterday's paper as readily as the truck in front of them,
+ * so the release carries the time the box actually left, not the time it was
+ * keyed. The server stamps "now" only when no time is sent, which is what this
+ * screen used to do for every release.
+ *
+ * As at Gate In there is no floor on how far back, only three refusals, all
+ * also the server's (POST /gate/trips, rows[i].move.transactionAt):
+ *   - in the future (beyond the 5-minute grace)
+ *   - before the truck itself came in: a box cannot leave on a truck not yet there
+ *   - not later than the box's own last movement (preflight lastMovementAt)
+ */
+export function gateOutClockIssue(value: string, arrivedAt: string | null, now: Date = new Date()): string | null {
+  const plain = backDateIssue(value, now);
+  if (plain) return plain;
+  if (!arrivedAt) return null;
+  const at = new Date(value);
+  const came = new Date(arrivedAt);
+  if (Number.isNaN(came.getTime()) || at.getTime() >= Math.floor(came.getTime() / 60_000) * 60_000) return null;
+  return `The truck came in at ${formatDateTime(arrivedAt)}. A box cannot leave on it before then.`;
+}
+
+/** The box's own history: a gate-out must be later than its last movement. */
+export function rowClockIssue(r: ReleaseRow, value: string): string | null {
+  const last = r.known?.lastMovementAt ?? r.known?.inYard?.lastEventAt;
+  if (!last || !value.trim()) return null;
+  const at = new Date(value);
+  const previous = new Date(last);
+  if (Number.isNaN(at.getTime()) || Number.isNaN(previous.getTime()) || at.getTime() > previous.getTime()) return null;
+  const earliest = new Date((Math.floor(previous.getTime() / 60_000) + 1) * 60_000);
+  return `${r.containerNo || 'This box'} last moved at ${formatDateTime(last)}; the earliest gate-out is ${formatDateTime(earliest.toISOString())}.`;
+}
+
 /** One release, as the Save wants it. No truck block: the visit names it. */
-export function releaseToTripRow(r: ReleaseRow, branchId: string): TripRow {
+export function releaseToTripRow(r: ReleaseRow, branchId: string, transactionAt: string | null): TripRow {
   return {
     bookingContainerId: r.pickup.bookingContainerId,
     move: {
       branchId,
+      // The clerk's gate time for the whole truck; null lets the server stamp now.
+      transactionAt,
       containerNo: r.containerNo.trim().toUpperCase(),
       direction: 'OUT',
       tripType: 'PICK_UP_CONT',

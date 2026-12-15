@@ -9,6 +9,7 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/Toast';
 import { ApiError } from '@/lib/api/problem';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
+import { TimeField } from '@/components/ui/TimeField';
 
 /**
  * The one editable table every small master on the Lookups screen uses
@@ -114,7 +115,7 @@ function Cell<T>({ col, draft, set, error, isNew }: {
       );
       break;
     case 'time':
-      input = <input type="time" className="gecko-input gecko-input-sm gecko-num-tabular" value={(value as string | null) ?? ''} aria-label={col.label} {...invalid} onChange={e => change(e.target.value || null)} />;
+      input = <TimeField className="gecko-input gecko-input-sm gecko-num-tabular" value={((value as string | null) ?? '').slice(0, 5)} aria-label={col.label} invalid={!!invalid['aria-invalid']} onChange={v => change(v || null)} />;
       break;
     case 'party':
       /**
