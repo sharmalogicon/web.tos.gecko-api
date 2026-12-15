@@ -11,7 +11,7 @@ import { useFacility } from '@/lib/api/facility';
 import { useSession } from '@/lib/auth/session';
 import { useConditions } from '@/lib/api/lookups';
 import {
-  TOS_PERMISSIONS, preflightPath,
+  TOS_PERMISSIONS, preflightPath, shownFindings,
   type GateFinding, type GatePreflight, type TruckVisit,
 } from '@/lib/api/tos';
 import {
@@ -416,9 +416,9 @@ export function GateOutForm() {
                       )}
                     </div>
 
-                    {r.findings.length > 0 && (
+                    {shownFindings(r.findings).length > 0 && (
                       <div className="gecko-move-notes">
-                        {r.findings.map((f, i) => (
+                        {shownFindings(r.findings).map((f, i) => (
                           <div key={`${f.code}-${i}`}
                             className={`gecko-eirin-finding gecko-eirin-finding-${f.severity === 'BLOCK' ? 'block' : f.severity === 'INFO' ? 'info' : 'override'}`}>
                             <Icon name={f.severity === 'INFO' ? 'info' : 'alertCircle'} size={13} />

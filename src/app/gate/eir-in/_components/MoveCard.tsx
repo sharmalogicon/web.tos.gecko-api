@@ -11,7 +11,7 @@ import { SlotPicker } from '@/components/yard/SlotPicker';
 import { BoxesOnTop } from '@/components/yard/BoxesOnTop';
 import { useSession } from '@/lib/auth/session';
 import { useConditions } from '@/lib/api/lookups';
-import { formatContainerNo, type GateFinding } from '@/lib/api/tos';
+import { formatContainerNo, shownFindings, type GateFinding } from '@/lib/api/tos';
 import { formatDateTime } from '@/lib/format';
 import { GateField } from '../../_components/GateField';
 import { VasPanel } from './VasPanel';
@@ -148,7 +148,8 @@ export function MoveCard({
    * are amber, and they appear in the collapsed header too, because the row
    * collapses the moment it saves and an unread warning is no warning.
    */
-  const saidOnSave = (move.result?.findings ?? []).filter(f => f.severity !== 'INFO');
+  const saidOnSave = shownFindings(move.result?.findings).filter(f => f.severity !== 'INFO');
+  const findings = shownFindings(move.findings);
   /** The ticked services, as the menu prices them — for the summary line. */
   const vasOn = move.result ? [] : move.vasMenu.filter(v => move.vasTicked.includes(v.chargeCode));
   // Held and priced — not committed. The Save is what writes it.
@@ -474,7 +475,7 @@ export function MoveCard({
       )}
 
       {/* ── what the barrier said ───────────────────────────────────────── */}
-      {(move.findings.length > 0 || blocked.length > 0 || move.error || move.placeMessage) && (
+      {(findings.length > 0 || blocked.length > 0 || move.error || move.placeMessage) && (
         <div className="gecko-move-notes">
           {/* The place picked was taken, so the server moved to the next free
               one like it. News, not a fault — hence blue. */}
@@ -501,7 +502,7 @@ export function MoveCard({
               {h.releaseAuthority ? ` · released by ${h.releaseAuthority}` : ''}
             </div>
           ))}
-          {move.findings.map((f, i) => <FindingLine key={`${f.code}-${i}`} finding={f} />)}
+          {findings.map((f, i) => <FindingLine key={`${f.code}-${i}`} finding={f} />)}
           {/* The BOXES_ON_TOP warning above says it in a sentence; this is the
               list, in the order the yard has to lift them, with a Move each.
               Re-reading the box afterwards is what clears the warning. */}

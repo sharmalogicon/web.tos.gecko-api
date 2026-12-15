@@ -9,7 +9,7 @@ import { ApiError } from '@/lib/api/problem';
 import { useSession } from '@/lib/auth/session';
 import {
   DECISION_TONE, SEAL_TYPES, SEVERITY_TONE, TOS_PERMISSIONS, TRIP_TYPES,
-  directionOfTrip, formatContainerNo, formatDateTime, numberOrNull, preflightPath, requiredGateFields, textOrNull,
+  directionOfTrip, formatContainerNo, formatDateTime, numberOrNull, preflightPath, requiredGateFields, shownFindings, textOrNull,
   type GateFinding, type GatePreflight, type GateTransaction, type GateTransactionRequest, type TripType,
 } from '@/lib/api/tos';
 import { useSetting, useTruckCategories } from '@/lib/api/lookups';
@@ -469,9 +469,9 @@ function Decision({ view }: { view: GatePreflight }) {
         <div className="gecko-cell-meta">asked {formatDateTime(view.at)}</div>
       </div>
 
-      {view.findings.length > 0 && (
+      {shownFindings(view.findings).length > 0 && (
         <div className="gecko-stack gecko-stack-md" style={{ marginTop: 14 }}>
-          {view.findings.map((f: GateFinding) => (
+          {shownFindings(view.findings).map((f: GateFinding) => (
             <div key={f.code + f.message} className="gecko-row gecko-row-start" style={{ gap: 10, alignItems: 'flex-start' }}>
               <span className={`gecko-badge gecko-badge-xs gecko-badge-${SEVERITY_TONE[f.severity]}`}>{f.code}</span>
               <span style={{ fontSize: 13 }}>{f.message}</span>
@@ -671,9 +671,9 @@ function Receipt({ eir, onNext }: { eir: GateTransaction; onNext: () => void }) 
       {/* What the barrier said as this move was written — the truck differing
           from the one paid for, gate hours, a warning-only coupon. The server
           does not keep these, so this is the only place they appear. */}
-      {!!eir.findings?.length && (
+      {shownFindings(eir.findings).length > 0 && (
         <div className="gecko-eirin-findings" style={{ marginTop: 14 }}>
-          {eir.findings.map((f, i) => (
+          {shownFindings(eir.findings).map((f, i) => (
             <div key={i} className={`gecko-eirin-finding gecko-eirin-finding-${f.severity.toLowerCase()}`}>
               <Icon name={f.severity === 'BLOCK' ? 'alertCircle' : f.severity === 'OVERRIDE' || f.severity === 'WARN' ? 'warning' : 'info'} size={13} />
               <span>{f.message}</span>

@@ -113,6 +113,18 @@ export const SEAL_TYPES = ["LINE", "SHIPPER", "CUSTOMS", "TERMINAL", "AGENT", "C
 
 export interface GateFinding { code: string; message: string; severity: GateSeverity }
 
+/**
+ * Findings a gate clerk sees.
+ *
+ * A box of another owner on a line's booking is shown only when the order type
+ * REFUSES it (BLOCK). Where the order type allows it ("allow, but warn" in
+ * Master data → Order types → Rules) the server still sends a WARN for the
+ * record, but on screen it only confused clerks about a box that is free to
+ * move (owner 2026-12-15), so it is not shown.
+ */
+export const shownFindings = (findings: readonly GateFinding[] | null | undefined): GateFinding[] =>
+  (findings ?? []).filter(f => !(f.code === 'OWNER_MISMATCH' && f.severity !== 'BLOCK'));
+
 export interface GateBooking {
   bookingId: string; orderNo: string; branchId: string; orderTypeCode: string; directionCode: string;
   lineCode: string; customerCode: string | null; vesselCallId: string | null; callRef: string | null;
