@@ -151,7 +151,7 @@ export function MoveCard({
   const saidOnSave = shownFindings(move.result?.findings).filter(f => f.severity !== 'INFO');
   const findings = shownFindings(move.findings);
   /** The ticked services, as the menu prices them — for the summary line. */
-  const vasOn = move.result ? [] : move.vasMenu.filter(v => move.vasTicked.includes(v.chargeCode));
+  const vasOn = move.result ? [] : move.vasMenu.filter(v => !v.onStatement && move.vasTicked.includes(v.chargeCode));
   // Held and priced — not committed. The Save is what writes it.
   const held = move.reserved;
   const done = !!move.result;

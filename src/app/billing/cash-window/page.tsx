@@ -249,6 +249,21 @@ export default function CashWindowPage() {
     () => (orderType?.charges ?? []).filter(c => c.isValueAddedService && c.raiseAtGateIn),
     [orderType],
   );
+  /**
+   * The VAS the booking statement already carries on EVERY chosen box that
+   * offers it (owner 2026-12-15). It is collected from the statement line —
+   * already in what is due — so it is shown greyed, "on the statement", and
+   * never ticked here as well. Read off the quote's own vasMenu.
+   */
+  const vasOnStatement = useMemo(() => {
+    const codes = new Set<string>();
+    const offered = chosen.flatMap(b => b.vasMenu ?? []);
+    for (const code of new Set(offered.map(v => v.chargeCode))) {
+      const those = offered.filter(v => v.chargeCode === code);
+      if (those.length > 0 && those.every(v => v.onStatement)) codes.add(code);
+    }
+    return codes;
+  }, [chosen]);
 
   // A single payment row is always the whole amount; a split is typed.
   const rows: PaymentRow[] = payments.length === 1
@@ -307,7 +322,8 @@ export default function CashWindowPage() {
         // these and answers 409 if the total moved.
         truckCategoryCode: booking.truckCategoryCode ?? terms.truckCategoryCode ?? null,
         haulierCode: booking.haulierCode ?? (terms.haulierCode || null),
-        vas: terms.vas,
+        // A VAS the statement already carries is collected from there: never sent as a tick.
+        vas: terms.vas.filter(c => !vasOnStatement.has(c)),
         sameTruckAs: terms.sameTruckAs,
         withholdingTax: applied,
       };
@@ -522,7 +538,8 @@ export default function CashWindowPage() {
                   <label key={option.chargeCode} className="gecko-cw-vas-option">
                     <input
                       type="checkbox"
-                      checked={terms.vas.includes(option.chargeCode)}
+                      disabled={vasOnStatement.has(option.chargeCode)}
+                      checked={!vasOnStatement.has(option.chargeCode) && terms.vas.includes(option.chargeCode)}
                       onChange={e => {
                         const next = e.target.checked
                           ? [...terms.vas, option.chargeCode]
@@ -533,6 +550,12 @@ export default function CashWindowPage() {
                     />
                     <span>{option.chargeDescription || option.chargeCode}</span>
                     <span className="gecko-cell-meta">{option.chargeCode}</span>
+                    {vasOnStatement.has(option.chargeCode) && (
+                      <span className="gecko-badge gecko-badge-success gecko-badge-xs"
+                        title="The booking statement already carries it; it is collected from there, in what is due.">
+                        on the statement
+                      </span>
+                    )}
                   </label>
                 ))}
               </div>

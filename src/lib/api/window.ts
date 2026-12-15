@@ -8,6 +8,7 @@
  */
 
 import { apiSend } from './client';
+import type { VasOption } from './gate-trips';
 
 export const WINDOW_PERMISSIONS = {
   collect: 'revenue.cash.collect',
@@ -128,6 +129,8 @@ export interface WindowBox {
    * a clerk reading 0 would take the money and send the truck to a closed gate.
    */
   noPrice?: QuoteLine[] | null;
+  /** The VAS this box's move offers, priced; `onStatement` marks one the booking statement already carries. */
+  vasMenu?: VasOption[] | null;
 }
 
 export interface WindowBooking {

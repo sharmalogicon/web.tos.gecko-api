@@ -54,6 +54,8 @@ import { StatementRegister } from './_components/StatementRegister';
 import { StatementSearchBox } from './_components/StatementSearchBox';
 import { candidateOf, ChargeAddModal, RegenerateModal, SendToInvoiceModal, WaiveSelectedModal } from './_components/StatementModals';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
+import { StatementVasModal } from './_components/StatementVasModal';
+import { isStatementVas, statementVasPath, type StatementVasMenu } from '@/lib/api/statement-vas';
 
 export default function BookingStatementPage() {
   return (
@@ -111,6 +113,7 @@ type Dialog =
   | { kind: 'add'; mode: 'manual' | 'ADD' | 'UPDATE' }
   | { kind: 'waive' }
   | { kind: 'regenerate' }
+  | { kind: 'vas' }
   // 'cash-bill' never reaches a dialog — it leaves for the cash-bill screen.
   | { kind: 'send'; action: InvoiceSendAction };
 
@@ -142,6 +145,13 @@ function Statement() {
 
   const statement = useApi<BookingStatement>(orderNo ? statementPath(orderNo) : null);
   const s = orderNo ? statement.data : null;
+  /**
+   * The order type's VAS offered on the statement, priced per box (owner
+   * 2026-12-15). No options — or an API that predates the menu — and the
+   * Add VAS button simply is not there.
+   */
+  const vasMenu = useApi<StatementVasMenu>(orderNo ? statementVasPath(orderNo) : null);
+  const vas = orderNo && !vasMenu.error ? vasMenu.data : null;
 
   const { data: chargeCodes } = useApiList<ChargeCode>('/api/master/charge-codes?pageSize=300');
   const { data: commercial } = useCommercialVocabulary();
@@ -298,7 +308,7 @@ function Statement() {
   const [auditKey, setAuditKey] = useState(0);
 
   /** The statement and its invoices are two reads: one raised or deleted moves both. */
-  const reloadAll = () => { statement.reload(); invoices.reload(); };
+  const reloadAll = () => { statement.reload(); invoices.reload(); vasMenu.reload(); };
 
   const done = (message: string) => {
     toast({ variant: 'success', title: 'Statement updated', message });
@@ -424,6 +434,18 @@ function Statement() {
               <span className="gecko-table-toolbar-spacer" />
               <span>Shown total <strong className="gecko-mono">{m(shownTotal)}</strong></span>
 
+              {/* Beside the Actions menu that holds "Add a charge". Shown when the
+                  order type offers any VAS on the statement; greyed when this
+                  user may look but not add (charge override or cash collect). */}
+              {vas && vas.options.length > 0 && (
+                <button className="gecko-btn gecko-btn-outline gecko-btn-sm" disabled={!vas.canChange}
+                  title={vas.canChange ? 'Add the order type\'s value-added services to boxes'
+                    : 'Adding a VAS needs the statement\'s charge right or the cash counter\'s'}
+                  onClick={() => setDialog({ kind: 'vas' })}>
+                  <Icon name="plus" size={13} /> Add VAS
+                </button>
+              )}
+
               {mayEdit && (
                 <div className="gecko-sendto">
                   <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={() => setMenu(v => !v)}>
@@ -533,7 +555,9 @@ function Statement() {
                         <div className="gecko-row gecko-stack-xs">
                           <span className="gecko-mono-strong">{c.chargeCode}</span>
                           {c.isLocked && <Icon name="shieldCheck" size={11} aria-label="Rate locked" />}
-                          {c.source === 'MANUAL' && <span className="gecko-badge gecko-badge-xs gecko-badge-gray">by hand</span>}
+                          {c.source === 'MANUAL' && (isStatementVas(c)
+                            ? <span className="gecko-badge gecko-badge-xs gecko-badge-info" title="Added from the order type's VAS on the booking statement">VAS</span>
+                            : <span className="gecko-badge gecko-badge-xs gecko-badge-gray">by hand</span>)}
                         </div>
                         <div className="gecko-cell-meta">{c.chargeName ?? ''}</div>
                         {c.scheduleNo && (
@@ -549,7 +573,7 @@ function Statement() {
                       </td>
                       <td className="gecko-num gecko-mono">{c.quantity}</td>
                       <td className="gecko-num gecko-mono">
-                        {c.isRateOverridden && c.originalRate !== null && c.originalRate !== undefined && (
+                        {c.isRateOverridden && !isStatementVas(c) && c.originalRate !== null && c.originalRate !== undefined && (
                           <div className="gecko-rate-original">{amount(c.originalRate, c.currencyCode)}</div>
                         )}
                         <span className={c.isRateOverridden ? 'gecko-rate-overridden' : undefined}>
@@ -694,6 +718,15 @@ function Statement() {
       {dialog?.kind === 'add' && s && (
         <ChargeAddModal mode={dialog.mode} orderNo={s.orderNo} rows={all} chargeCodes={chargeCodes ?? []}
           commercial={commercial ?? null} movements={movements} onClose={() => setDialog(null)} onDone={done} />
+      )}
+      {dialog?.kind === 'vas' && vas && (
+        <StatementVasModal menu={vas} onClose={() => setDialog(null)}
+          onChanged={(message, close) => {
+            toast({ variant: 'success', title: 'Statement updated', message });
+            reloadAll();
+            setAuditKey(k => k + 1);
+            if (close) setDialog(null);
+          }} />
       )}
       {dialog?.kind === 'waive' && (
         <WaiveSelectedModal selected={selected} currency={cur} onClose={() => setDialog(null)} onDone={done} />

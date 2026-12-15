@@ -3,8 +3,8 @@ import React, { useState } from 'react';
 import { Icon } from '@/components/ui/Icon';
 import { Modal } from '@/components/ui/Modal';
 import type { CommercialVocabulary } from '@/lib/api/charge-codes';
-import type { OrderTypeVocabulary } from '@/lib/api/order-types';
-import { type ChargeRow, type Raised } from './charge-rows';
+import type { OrderTypeVocabulary, VasOfferedAt } from '@/lib/api/order-types';
+import { STATEMENT_TERMS, flagsOfPlace, vasPlaceOf, type ChargeRow, type Raised } from './charge-rows';
 
 /**
  * ONE charge on an order type, edited in a dialog.
@@ -26,6 +26,23 @@ const RAISED: { value: Raised; label: string; hint: string }[] = [
   { value: 'OPTIONAL', label: 'Offered to the clerk', hint: 'Shown at the gate as a tick, raised only if ticked.' },
   { value: 'MANUAL', label: 'Only if added by hand', hint: 'Never offered; someone adds it to the invoice.' },
 ];
+
+/**
+ * Where a VAS is offered (owner 2026-12-15). Each place is the pair of flags the
+ * API stores — raiseAtGateIn / offerOnStatement — so the select only ever
+ * writes those two, and reads them back the same way the API derives
+ * `vasOfferedAt`.
+ */
+const PLACES: { value: VasOfferedAt; label: string; hint: string }[] = [
+  { value: 'GATE', label: 'At the gate', hint: 'The gate clerk ticks it while the truck is there.' },
+  { value: 'STATEMENT', label: 'On the booking statement',
+    hint: 'Picked on the booking statement, then paid on a cash bill / at the window, or invoiced.' },
+  { value: 'BOTH', label: 'Both', hint: 'At the gate or on the statement, whichever comes first. Never charged twice.' },
+  { value: 'MANUAL', label: 'Only if added by hand', hint: 'Offered nowhere; someone adds it on the statement with Add charge.' },
+];
+
+const TERM_HINT = "Left blank it follows the payer's own term: under the order type's payment rule a credit customer "
+  + 'is billed, everyone else pays cash. With no rule it is cash.';
 
 export function ChargeDialog({ row, isNew, vocabulary, commercial, stepCodes, problem, onSave, onClose }: {
   /** Null keeps the dialog closed. The caller passes key={row.key} so a different charge remounts it. */
@@ -55,7 +72,14 @@ export function ChargeDialog({ row, isNew, vocabulary, commercial, stepCodes, pr
 
   const qty = d.defaultQty.trim();
   const qtyBad = qty !== '' && !(Number(qty) > 0);
-  const canSave = d.chargeCode.trim() !== '' && d.paymentTo.trim() !== '' && !qtyBad;
+  const place = vasPlaceOf(d);
+  /** The statement adds a line on CASH or CREDIT only; PREPAID / COD has no statement path. */
+  const onStatement = d.isValueAddedService && (place === 'STATEMENT' || place === 'BOTH');
+  const termBad = onStatement && !STATEMENT_TERMS.includes(d.paymentTermCode);
+  const terms = onStatement
+    ? commercial.paymentTerms.filter(t => STATEMENT_TERMS.includes(t.code) || t.code === d.paymentTermCode)
+    : commercial.paymentTerms;
+  const canSave = d.chargeCode.trim() !== '' && d.paymentTo.trim() !== '' && !qtyBad && !termBad;
 
   return (
     <Modal
@@ -68,7 +92,9 @@ export function ChargeDialog({ row, isNew, vocabulary, commercial, stepCodes, pr
       footer={
         <>
           <span className="gecko-modal-footer-note gecko-flex-1">
-            {d.chargeCode.trim() === '' ? 'Pick a charge code.' : qtyBad ? 'A positive quantity, or leave it blank.' : ''}
+            {d.chargeCode.trim() === '' ? 'Pick a charge code.'
+              : qtyBad ? 'A positive quantity, or leave it blank.'
+              : termBad ? 'Pick a payment term the statement can use.' : ''}
           </span>
           <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={onClose}>Cancel</button>
           <button className="gecko-btn gecko-btn-primary gecko-btn-sm" disabled={!canSave} onClick={() => onSave(d)}>
@@ -112,10 +138,12 @@ export function ChargeDialog({ row, isNew, vocabulary, commercial, stepCodes, pr
                 {commercial.billToRoles.map(b => <option key={b.code} value={b.code}>{b.name}</option>)}
               </select>
             </Field>
-            <Field label="Payment term" hint="Left blank it follows the payer's own term.">
-              <select className="gecko-input" value={d.paymentTermCode} onChange={e => set({ paymentTermCode: e.target.value })}>
+            <Field label="Payment term" hint={TERM_HINT}
+              error={termBad ? "A VAS on the statement is the payer's own term, cash or credit" : undefined}>
+              <select className={`gecko-input${termBad ? ' gecko-input-error' : ''}`} value={d.paymentTermCode}
+                onChange={e => set({ paymentTermCode: e.target.value })}>
                 <option value="">The payer&apos;s own</option>
-                {commercial.paymentTerms.map(t => <option key={t.code} value={t.code}>{t.name}</option>)}
+                {terms.map(t => <option key={t.code} value={t.code}>{t.name}</option>)}
               </select>
             </Field>
           </div>
@@ -141,12 +169,27 @@ export function ChargeDialog({ row, isNew, vocabulary, commercial, stepCodes, pr
               hint="Billed per tonne or per CBM of what is inside."
               onChange={v => set({ isCargoCharge: v })} />
             <Flag label="A value-added service" checked={d.isValueAddedService}
-              hint="Listed under VAS, and offered as a tick at the gate rather than assumed."
-              onChange={v => set({ isValueAddedService: v })} />
-            <Flag label="Raised at the gate, not at invoicing" checked={d.raiseAtGateIn}
-              hint="The clerk takes it at the window while the truck is there."
-              onChange={v => set({ raiseAtGateIn: v })} />
+              hint="Listed under VAS, and offered rather than assumed — at the gate, on the statement, or both."
+              // Only a VAS is offered on the statement: un-ticking it drops that place.
+              onChange={v => set(v ? { isValueAddedService: true } : { isValueAddedService: false, offerOnStatement: false })} />
+            {/* A movement charge keeps the plain tick; a VAS says where it is offered instead. */}
+            {!d.isValueAddedService && (
+              <Flag label="Charged at the gate, not later on an invoice" checked={d.raiseAtGateIn}
+                hint="The clerk takes it at the window while the truck is there."
+                onChange={v => set({ raiseAtGateIn: v })} />
+            )}
           </div>
+
+          {d.isValueAddedService && (
+            <div className="gecko-grid-2">
+              <Field label="Where it is offered" hint={PLACES.find(p => p.value === place)?.hint}>
+                <select className="gecko-input" value={place}
+                  onChange={e => set(flagsOfPlace(e.target.value as VasOfferedAt))}>
+                  {PLACES.map(p => <option key={p.value} value={p.value}>{p.label}</option>)}
+                </select>
+              </Field>
+            </div>
+          )}
         </section>
       </div>
     </Modal>

@@ -1,4 +1,4 @@
-import type { OrderTypeCharge, SaveOrderTypeCharge } from '@/lib/api/order-types';
+import type { OrderTypeCharge, SaveOrderTypeCharge, VasOfferedAt } from '@/lib/api/order-types';
 
 /**
  * The charges an order type raises, as the screen holds them: which charge code,
@@ -27,8 +27,29 @@ export interface ChargeRow {
   isCargoCharge: boolean;
   isValueAddedService: boolean;
   raiseAtGateIn: boolean;
+  /** A VAS picked on the booking statement (owner 2026-12-15). Always false on a movement charge. */
+  offerOnStatement: boolean;
   defaultQty: string;
 }
+
+/**
+ * Where a VAS row is offered, read off its two flags exactly as the API derives
+ * `vasOfferedAt` — so a loaded row and one edited since read the same way.
+ */
+export const vasPlaceOf = (r: Pick<ChargeRow, 'raiseAtGateIn' | 'offerOnStatement'>): VasOfferedAt =>
+  r.raiseAtGateIn && r.offerOnStatement ? 'BOTH'
+    : r.raiseAtGateIn ? 'GATE'
+    : r.offerOnStatement ? 'STATEMENT'
+    : 'MANUAL';
+
+/** The two flags a place sets. */
+export const flagsOfPlace = (p: VasOfferedAt): Pick<ChargeRow, 'raiseAtGateIn' | 'offerOnStatement'> => ({
+  raiseAtGateIn: p === 'GATE' || p === 'BOTH',
+  offerOnStatement: p === 'STATEMENT' || p === 'BOTH',
+});
+
+/** A statement VAS is on the payer's own term, CASH or CREDIT — the API refuses PREPAID / COD there. */
+export const STATEMENT_TERMS = ['', 'CASH', 'CREDIT'];
 
 let nextKey = 0;
 const newKey = () => `charge-${++nextKey}`;
@@ -43,16 +64,21 @@ export const rowsFromCharges = (charges: OrderTypeCharge[]): ChargeRow[] => char
   isCargoCharge: c.isCargoCharge,
   isValueAddedService: c.isValueAddedService,
   raiseAtGateIn: c.raiseAtGateIn,
+  offerOnStatement: c.isValueAddedService && (c.vasOfferedAt
+    ? c.vasOfferedAt === 'STATEMENT' || c.vasOfferedAt === 'BOTH'
+    : !!c.offerOnStatement),
   defaultQty: c.defaultQty === null ? '' : String(c.defaultQty),
 }));
 
 export const blankCharge = (): ChargeRow => ({
   key: newKey(), chargeCode: '', movementCode: '', paymentTo: 'CUSTOMER', paymentTermCode: '', raised: 'DEFAULT',
-  isCargoCharge: false, isValueAddedService: false, raiseAtGateIn: false, defaultQty: '',
+  isCargoCharge: false, isValueAddedService: false, raiseAtGateIn: false, offerOnStatement: false, defaultQty: '',
 });
 
-/** A VAS row starts ticked as one — it is what the clerk pressed Add on. */
-export const blankVas = (): ChargeRow => ({ ...blankCharge(), isValueAddedService: true });
+/** A VAS row starts ticked as one — it is what the clerk pressed Add on — and offered at the gate. */
+export const blankVas = (): ChargeRow => ({
+  ...blankCharge(), isValueAddedService: true, raiseAtGateIn: true, offerOnStatement: false,
+});
 
 export const requestFromCharges = (rows: ChargeRow[]): SaveOrderTypeCharge[] => rows.map(r => ({
   chargeCode: r.chargeCode,
@@ -64,6 +90,8 @@ export const requestFromCharges = (rows: ChargeRow[]): SaveOrderTypeCharge[] => 
   isCargoCharge: r.isCargoCharge,
   isValueAddedService: r.isValueAddedService,
   raiseAtGateIn: r.raiseAtGateIn,
+  // Only a VAS is offered on the statement; a movement row always sends false.
+  offerOnStatement: r.isValueAddedService && r.offerOnStatement,
   defaultQty: r.defaultQty.trim() ? Number(r.defaultQty) : null,
 }));
 
@@ -78,6 +106,8 @@ export function chargeRowErrors(rows: ChargeRow[], stepCodes: string[]): Record<
     if (!r.paymentTo) e[`charges[${i}].paymentTo`] = 'Who pays?';
     if (r.movementCode && !stepCodes.includes(r.movementCode))
       e[`charges[${i}].movementCode`] = `${r.movementCode} is no longer a step of this order type.`;
+    if (r.isValueAddedService && r.offerOnStatement && !STATEMENT_TERMS.includes(r.paymentTermCode))
+      e[`charges[${i}].paymentTermCode`] = 'A VAS on the statement is the payer\'s own term, cash or credit.';
     const qty = r.defaultQty.trim();
     if (qty && !(Number(qty) > 0)) e[`charges[${i}].defaultQty`] = 'A positive quantity, or blank.';
     const key = chargeIdentity(r);
@@ -90,6 +120,6 @@ export function chargeRowErrors(rows: ChargeRow[], stepCodes: string[]): Record<
 
 /** Every error the row at `index` is responsible for, in reading order. */
 export const errorsForRow = (errors: Record<string, string>, index: number): string[] =>
-  ['', '.chargeCode', '.movementCode', '.paymentTo', '.paymentTermCode', '.defaultQty']
+  ['', '.chargeCode', '.movementCode', '.paymentTo', '.paymentTermCode', '.offerOnStatement', '.defaultQty']
     .map(f => errors[`charges[${index}]${f}`])
     .filter((m): m is string => Boolean(m));

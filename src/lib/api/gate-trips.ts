@@ -322,9 +322,20 @@ export interface VasOption {
    * API omits it.
    */
   isDefault?: boolean;
+  /**
+   * The booking statement already carries this VAS for the box and move
+   * (owner 2026-12-15). It is collected from the statement line — already in
+   * `due` at the window — so a tick here would charge nothing more. Shown
+   * greyed and unticked, "on the statement", and never sent in `vas=`.
+   */
+  onStatement?: boolean;
 }
 
 export const isVasSellable = (v: VasOption) => v.outcome !== 'UNPRICED';
+
+/** The codes of a menu the statement already carries. */
+export const vasOnStatement = (menu: readonly VasOption[]) =>
+  new Set(menu.filter(v => v.onStatement).map(v => v.chargeCode));
 
 export interface GateDamageCode {
   damageCode: string;

@@ -200,7 +200,14 @@ export interface OrderTypeCharge {
   isValueAddedService: boolean;
   raiseAtGateIn: boolean;
   defaultQty: number | null;
+  /** gecko_master 104 (owner 2026-12-15): a VAS picked on the booking statement. */
+  offerOnStatement?: boolean;
+  /** Read only: a VAS row's place, from the two flags. Null on a movement charge. */
+  vasOfferedAt?: VasOfferedAt | null;
 }
+
+/** Where a VAS is offered: the gate's tick, the booking statement, both, or nowhere (added by hand). */
+export type VasOfferedAt = 'GATE' | 'STATEMENT' | 'BOTH' | 'MANUAL';
 
 export interface OrderTypeDetail {
   orderType: OrderType;
@@ -266,6 +273,8 @@ export interface SaveOrderTypeCharge {
   isValueAddedService: boolean;
   raiseAtGateIn: boolean;
   defaultQty: number | null;
+  /** Always sent: left out, the API keeps the row's old tick. */
+  offerOnStatement: boolean;
 }
 
 export interface CodeName { code: string; name: string; nameLocal: string | null }

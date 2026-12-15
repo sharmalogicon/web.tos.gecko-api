@@ -4,10 +4,10 @@ import Link from 'next/link';
 import { Icon } from '@/components/ui/Icon';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import type { CommercialVocabulary } from '@/lib/api/charge-codes';
-import type { OrderTypeVocabulary } from '@/lib/api/order-types';
+import type { OrderTypeVocabulary, VasOfferedAt } from '@/lib/api/order-types';
 import { isPathAvailable } from '@/lib/edition';
 import { ChargeDialog } from './ChargeDialog';
-import { blankCharge, blankVas, chargeRowErrors, errorsForRow, type ChargeRow } from './charge-rows';
+import { blankCharge, blankVas, chargeRowErrors, errorsForRow, vasPlaceOf, type ChargeRow } from './charge-rows';
 
 /**
  * The charges of an order type, read as two tables and edited in a dialog.
@@ -280,8 +280,10 @@ function ChargeTable({
                       <td>
                         <div className="gecko-row gecko-row-wrap gecko-charge-flag-badges">
                           {r.isCargoCharge && <span className="gecko-badge gecko-badge-xs gecko-badge-gray" title="Priced on the cargo, not the box">cargo</span>}
-                          {r.raiseAtGateIn && <span className="gecko-badge gecko-badge-xs gecko-badge-info" title="Raised at the gate, not at invoicing">at gate</span>}
-                          {!r.isCargoCharge && !r.raiseAtGateIn && <span className="gecko-cell-meta">—</span>}
+                          {r.isValueAddedService
+                            ? <VasPlaceBadge place={vasPlaceOf(r)} />
+                            : r.raiseAtGateIn && <span className="gecko-badge gecko-badge-xs gecko-badge-info" title="Charged at the gate, not later on an invoice">at gate</span>}
+                          {!r.isCargoCharge && !r.raiseAtGateIn && !r.isValueAddedService && <span className="gecko-cell-meta">—</span>}
                         </div>
                       </td>
                       <td className="gecko-num gecko-num-tabular">{r.defaultQty.trim() || '—'}</td>
@@ -315,4 +317,17 @@ function ChargeTable({
       )}
     </div>
   );
+}
+
+/** Where a VAS is offered, as one badge (owner 2026-12-15). */
+const PLACE_BADGE: Record<VasOfferedAt, { label: string; tone: string; title: string }> = {
+  GATE: { label: 'at gate', tone: 'info', title: 'The gate clerk ticks it while the truck is there' },
+  STATEMENT: { label: 'on statement', tone: 'success', title: 'Picked on the booking statement' },
+  BOTH: { label: 'gate + statement', tone: 'primary', title: 'At the gate or on the statement, whichever comes first; never charged twice' },
+  MANUAL: { label: 'by hand', tone: 'gray', title: 'Offered nowhere; added on the statement with Add charge' },
+};
+
+function VasPlaceBadge({ place }: { place: VasOfferedAt }) {
+  const b = PLACE_BADGE[place];
+  return <span className={`gecko-badge gecko-badge-xs gecko-badge-${b.tone}`} title={b.title}>{b.label}</span>;
 }

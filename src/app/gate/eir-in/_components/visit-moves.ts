@@ -20,7 +20,7 @@
 import type {
   GateFinding, GatePreflight, GateTransactionRequest, TripType,
 } from '@/lib/api/tos';
-import type { TripDamage, TripRowResult, VasOption } from '@/lib/api/gate-trips';
+import { vasOnStatement, type TripDamage, type TripRowResult, type VasOption } from '@/lib/api/gate-trips';
 import { directionOfTrip, numberOrNull, requiredGateFields, textOrNull } from '@/lib/api/tos';
 import type { WalkInOrderType } from '@/lib/api/walk-in';
 import { formatDateTime, formatDayMonth, formatDayMonthTime } from '@/lib/format';
@@ -31,6 +31,16 @@ export interface SealRow { sealNo: string; sealType: string; isIntact: boolean }
 export const EMPTY_SEAL: SealRow = { sealNo: '', sealType: 'LINE', isIntact: true };
 
 /** A box on this visit: what the clerk has keyed, and what became of it. */
+/**
+ * The VAS this box's row actually asks for: the clerk's ticks, less any the
+ * booking statement already carries (owner 2026-12-15). The server would
+ * ignore those, but the screen must not look as if it charges them twice.
+ */
+export const vasToCharge = (m: Pick<MoveDraft, 'vasTicked' | 'vasMenu'>): string[] => {
+  const there = vasOnStatement(m.vasMenu);
+  return m.vasTicked.filter(c => !there.has(c));
+};
+
 export interface MoveDraft {
   /** Local only. The server's id is on `recorded`. */
   key: string;
@@ -943,7 +953,7 @@ export function moveToTripRow(move: MoveDraft, branchId: string, transactionAt: 
     },
     // This box's own ticks, on every row ([] when none) — never the truck's
     // union, which made the API charge box 1's VAS on box 2 as well.
-    vas: [...move.vasTicked],
+    vas: vasToCharge(move),
   };
 
   if (move.bookingContainerId) {

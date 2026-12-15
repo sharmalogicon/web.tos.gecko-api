@@ -13557,3 +13557,30 @@ th.gecko-cell-tight {
 .gecko-invoice-row-total { font-weight: 700; }
 .gecko-invoice-row-deleted > td:not(.gecko-invoice-col-menu) { color: var(--gecko-text-secondary); opacity: 0.62; }
 .gecko-invoice-row-deleted .gecko-invoice-row-total { text-decoration: line-through; font-weight: 400; }
+
+/* Booking statement → Add VAS (owner 2026-12-15): one card per VAS, one row per box. */
+.gecko-svas-card {
+  border: 1px solid var(--gecko-border);
+  border-radius: 8px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.gecko-svas-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.gecko-svas-qty { display: flex; flex-direction: column; gap: 3px; width: 96px; flex-shrink: 0; }
+.gecko-svas-boxes { display: flex; flex-direction: column; border-top: 1px solid var(--gecko-border-subtle, var(--gecko-border)); }
+.gecko-svas-box {
+  display: grid;
+  grid-template-columns: 20px minmax(120px, 1.2fr) minmax(120px, 1fr) 64px minmax(110px, auto);
+  align-items: center;
+  column-gap: 10px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--gecko-border-subtle, var(--gecko-border));
+}
+.gecko-svas-box:last-child { border-bottom: 0; }
+.gecko-svas-box-off > :not(.gecko-svas-why) { opacity: 0.5; }
+.gecko-svas-why { grid-column: 2 / -1; font-size: var(--gecko-table-meta); color: var(--gecko-text-secondary); }
+.gecko-svas-there { display: inline-flex; gap: 8px; align-items: baseline; color: var(--gecko-text-secondary); font-family: inherit; }
+.gecko-svas-remove { grid-column: 2 / -1; display: flex; gap: 6px; align-items: center; margin-top: 6px; }
+.gecko-svas-remove .gecko-input { flex: 1; }

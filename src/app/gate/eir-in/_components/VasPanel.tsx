@@ -38,14 +38,16 @@ export function VasPanel({ menu, ticked, disabled, currency, onToggle }: {
         <tbody>
           {menu.map(v => {
             const sellable = isVasSellable(v);
-            const on = ticked.includes(v.chargeCode);
+            /** Already on the booking statement: collected from there, never ticked here too. */
+            const there = !!v.onStatement;
+            const on = !there && ticked.includes(v.chargeCode);
             const id = `vas-${v.chargeCode}`;
             return (
               <tr key={v.chargeCode}
                 className={`${sellable ? '' : 'gecko-vas-row-unpriced'}${on ? ' gecko-vas-row-on' : ''}`.trim() || undefined}>
                 <td className="gecko-vas-tick-col">
                   <input id={id} type="checkbox" className="gecko-checkbox"
-                    checked={on} disabled={disabled || !sellable}
+                    checked={on} disabled={disabled || !sellable || there}
                     onChange={() => onToggle(v.chargeCode)} />
                 </td>
                 {/* The whole name is the label, so the row is one target rather
@@ -65,9 +67,14 @@ export function VasPanel({ menu, ticked, disabled, currency, onToggle }: {
                   </label>
                 </td>
                 <td className="gecko-num gecko-text-mono">
-                  {sellable
-                    ? `${v.currencyCode || currency} ${v.total.toFixed(2)}`
-                    : <span className="gecko-cell-meta">no price</span>}
+                  {there
+                    ? <span className="gecko-badge gecko-badge-success gecko-badge-xs"
+                        title="The booking statement already carries it for this box and move; it is collected from there.">
+                        on the statement
+                      </span>
+                    : sellable
+                      ? `${v.currencyCode || currency} ${v.total.toFixed(2)}`
+                      : <span className="gecko-cell-meta">no price</span>}
                 </td>
               </tr>
             );

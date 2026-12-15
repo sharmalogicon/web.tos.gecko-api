@@ -12,7 +12,7 @@ import {
   type GateFinding, type GatePreflight,
 } from '@/lib/api/tos';
 import {
-  overTruckLimit, reserveBox, saveTrip,
+  overTruckLimit, reserveBox, saveTrip, vasOnStatement,
   type TripRefusalRow, type TripSaveResult, type VasOption,
 } from '@/lib/api/gate-trips';
 import { TruckVisitCard } from './_components/TruckVisitCard';
@@ -28,7 +28,7 @@ import { instantFromLocalInput, localInputValue } from '@/lib/format';
 import {
   DEFAULT_CONDITION, MODE_LABELS, backDateIssue, beforeLastMoveIssue, blankMove, boxLooksRight,
   canSaveAgain, chargeNote, derivedMode, moveToTripRow,
-  normaliseBox,
+  normaliseBox, vasToCharge,
   type MoveDraft, type QuoteLineLike, type SettledLike, type TruckDetails,
 } from './_components/visit-moves';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
@@ -263,13 +263,17 @@ export default function GateInPage() {
         for (const m of group) p.append('bookingContainerIds', m.bookingContainerId);
         // The gate charge belongs to the TRUCK, not to each booking on it.
         for (const other of orderNos.filter(o => o !== orderNo)) p.append('sameTruckAs', other);
-        for (const v of new Set(group.flatMap(m => m.vasTicked))) p.append('vas', v);
+        for (const v of new Set(group.flatMap(vasToCharge))) p.append('vas', v);
         try {
           const q = await apiGet<WindowQuote>(`/api/revenue/window/bookings?${p}`);
           for (const m of group) {
             const box = (q.boxes ?? []).find(b => b.bookingContainerId === m.bookingContainerId);
             menus[m.key] = box?.vasMenu ?? [];
+            // A VAS the statement now carries comes off the clerk's ticks: it is
+            // collected from the statement line, never ticked here as well.
+            const onStatement = vasOnStatement(box?.vasMenu ?? []);
             patchMove(m.key, {
+              ...(onStatement.size > 0 ? { vasTicked: m.vasTicked.filter(c => !onStatement.has(c)) } : {}),
               due: box?.due ?? [],
               billedLater: box?.billedLater ?? [],
               noPrice: box?.noPrice ?? [],
@@ -587,7 +591,7 @@ export default function GateInPage() {
         rows: rows.map(m => moveToTripRow(acceptTypeChange ? { ...m, acceptTypeChange: true } : m, branchId, gateAt)),
         // The truck-wide list, kept for an older API. A current one ignores it,
         // because every row now carries its own `vas`.
-        vas: [...new Set(rows.flatMap(m => m.vasTicked))],
+        vas: [...new Set(rows.flatMap(vasToCharge))],
         payment: cashTotal > 0
           ? {
             // No name: the receipt goes to the first row's customer (§23.1).
