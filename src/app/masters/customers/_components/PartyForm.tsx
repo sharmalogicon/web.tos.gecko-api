@@ -92,7 +92,7 @@ export function localErrors(f: PartyFormValue, original?: PartyFormValue | null)
   const errors: Record<string, string> = {};
   // Either name will do (owner 2026-12-15): a Thai-only customer is keyed in Thai,
   // and the "English" box takes any language. Only both blank is refused.
-  if (!f.nameEn.trim() && !f.nameLocal.trim()) errors.nameEn = 'Key the customer name, in English or Thai.';
+  if (!f.nameEn.trim() && !f.nameLocal.trim()) errors.nameEn = 'Key the customer name.';
   const tax = f.taxId.trim();
   if (tax && tax !== original?.taxId && !isThaiTaxId(tax)) errors.taxId = 'A Thai tax id is exactly 13 digits.';
   const branch = f.branchNo.trim();
@@ -161,10 +161,10 @@ export function PartyForm({ value, original, onChange, showErrors, apiError, mod
       <div>
         <SectionHead>Identity</SectionHead>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 16 }}>
-          <Field label="Name (English)" hint="Any language. Blank = the Thai name" error={err('nameEn')} span={2}>
+          <Field label="Name" error={err('nameEn')} span={2}>
             {input('nameEn', { placeholder: 'e.g. Thai Agro Export Co., Ltd.', maxLength: 255, autoFocus: mode === 'create' })}
           </Field>
-          <Field label="Name (Thai)" hint="Legal name as printed on the tax invoice" error={err('nameLocal')} span={2}>
+          <Field label="Name (official receipts)" hint="Legal name as printed on the tax invoice" error={err('nameLocal')} span={2}>
             {input('nameLocal', { placeholder: 'เช่น บริษัท ไทย อะโกร เอ็กซ์ปอร์ต จำกัด', maxLength: 255, lang: 'th' })}
           </Field>
           <Field label="Tax ID" hint="13 digits" error={err('taxId')}>
