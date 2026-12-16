@@ -267,13 +267,16 @@ export default function CashBillPage() {
                       that fills `slabs` reaches Azure — so this renders nothing
                       rather than an empty frame. Tax stays on the line: it is
                       charged on the whole, not per band. */}
-                  {(l.slabs ?? []).map((s, i) => (
+                  {/* As returned, one row per tariff range; a ฿0 range is skipped as a safety net. */}
+                  {(l.slabs ?? []).filter(s => s.amount !== 0).map((s, i) => (
                     <tr key={`${l.lineNo}-slab-${i}`} className="gecko-slab-row">
                       <td />
                       <td />
                       <td className="gecko-slab-band">
                         <Icon name="chevronRight" size={12} />
-                        <span>{s.fromQty}–{s.toQty}{l.billingUnitCode ? ` ${l.billingUnitCode.toLowerCase()}` : ''}</span>
+                        <span>{s.label
+                          ? s.label
+                          : <>{s.fromQty}–{s.toQty}{l.billingUnitCode ? ` ${l.billingUnitCode.toLowerCase()}` : ''}</>}</span>
                       </td>
                       <td />
                       <td />

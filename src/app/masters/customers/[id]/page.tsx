@@ -10,7 +10,7 @@ import { Modal } from '@/components/ui/Modal';
 import { useApi } from '@/lib/api/use-api';
 import { useSession } from '@/lib/auth/session';
 import { ApiError } from '@/lib/api/problem';
-import { customerTermsOf, deleteParty, partyPath, updateParty, type PartyDetail } from '@/lib/api/parties';
+import { CREDIT_RULE_HINT, customerTermsOf, deleteParty, partyPath, updateParty, type PartyDetail } from '@/lib/api/parties';
 import { amount } from '@/lib/api/charges';
 import { PartyForm, formFromParty, localErrors, requestFromForm, type PartyFormValue } from '../_components/PartyForm';
 import { RoleBadge } from '../_components/RoleBadge';
@@ -267,6 +267,7 @@ export default function CustomerDetailPage() {
                 <Info label="VAT registered" value={terms?.isVatRegistered == null ? null : terms.isVatRegistered ? 'Yes' : 'No'} />
                 <Info label="Withholding tax" value={terms?.withholdingTaxCode} mono />
               </div>
+              <div className="gecko-cell-meta gecko-party-terms-hint">{CREDIT_RULE_HINT}</div>
             </div>
           )}
 

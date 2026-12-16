@@ -1,7 +1,7 @@
 "use client";
 import React from 'react';
 import { ApiError } from '@/lib/api/problem';
-import { PARTY_ROLES, customerTermsOf, isThaiTaxId, type PartyDetail, type PartyRole, type SavePartyRequest } from '@/lib/api/parties';
+import { CREDIT_RULE_HINT, PARTY_ROLES, customerTermsOf, isThaiTaxId, type PartyDetail, type PartyRole, type SavePartyRequest } from '@/lib/api/parties';
 import { useCommercialVocabulary } from '@/lib/api/charge-codes';
 
 /** The editable fields, as strings — what the inputs hold. */
@@ -337,7 +337,7 @@ function CustomerTermsSection({ value, set, err }: {
         </div>
       )}
       <div className="gecko-party-terms-grid">
-        <Field label="Payment term" error={err('defaultPaymentTerm')}>
+        <Field label="Payment term" hint={CREDIT_RULE_HINT} error={err('defaultPaymentTerm')}>
           <select className={cls('defaultPaymentTerm')} disabled={off} value={value.paymentTerm}
             onChange={e => set({ paymentTerm: e.target.value })}>
             <option value="CASH">Cash customer</option>

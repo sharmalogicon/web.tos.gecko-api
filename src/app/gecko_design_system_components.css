@@ -13623,3 +13623,7 @@ th.gecko-cell-tight {
 .gecko-boxhold-text { flex: 1; }
 .gecko-boxhold-release { margin-left: auto; flex-shrink: 0; }
 .gecko-boxhold-confirm { display: flex; flex-direction: column; gap: 12px; }
+
+/* ── Unit inquiry → Container Master: a size change changes it everywhere ── */
+.gecko-cm-size-hint { color: var(--gecko-warning-700); }
+.gecko-party-terms-hint { margin-top: 14px; }

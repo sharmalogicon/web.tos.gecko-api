@@ -170,6 +170,14 @@ export interface SavePartyRequest {
   rowVersion?: string;
 }
 
+/**
+ * Owner rule (2026-12-16): credit is given ONLY through an approved customer
+ * contract with credit prices; without one the customer pays cash at the gate,
+ * whatever the payment term says. Said under the payment term wherever it shows.
+ */
+export const CREDIT_RULE_HINT = 'Credit applies only when this customer has an approved contract with credit prices. '
+  + 'Without one, charges are cash at the gate.';
+
 /** A customer's billing terms, as the customer role stores them. */
 export interface CustomerTerms {
   /** CASH | CREDIT */

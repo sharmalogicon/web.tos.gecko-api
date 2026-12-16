@@ -16,7 +16,12 @@ import { RenumberDialog, renumberSummary } from './RenumberDialog';
 import { formatContainerNo } from '@/lib/api/tos';
 import { formatDateTime } from '@/lib/format';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { type CorrectNumberBlock } from '@/lib/api/container-story';
+
+/** What a size change does, said under the field and in the confirm (KORAKIT hotfix 2026-12-16). */
+const SIZE_CHANGE_NOTE = 'Saving changes the size everywhere: the box in the yard, its gate-in EIR and its open bookings. '
+  + 'Issued receipts and invoices keep the old size.';
 
 /**
  * CONTAINER MASTER — the registry row a clerk edits (Vector's "Container
@@ -40,8 +45,16 @@ import { type CorrectNumberBlock } from '@/lib/api/container-story';
 
 export function MasterDataTab({
   containerNo, registry, registryError, canView, canEdit, canCorrectNumber, correctNumberBlock,
-  onSaved, onRenumberBlocked, onRenumbered,
+  onSaved, onRenumberBlocked, onRenumbered, inYard, onSizeChanged,
 }: {
+  /** The box is standing in the yard (open stay): a size change asks first. */
+  inYard: boolean;
+  /**
+   * The size changed. The server changed it everywhere — the yard stay, the
+   * gate-in EIR, the open bookings — so the whole story is re-read, not just
+   * the registry row.
+   */
+  onSizeChanged: () => void;
   containerNo: string;
   registry: RegistryRow | null;
   registryError: number | null;
@@ -78,14 +91,18 @@ export function MasterDataTab({
   return (
     <MasterForm_ registry={registry} canEdit={canEdit}
       canCorrectNumber={canCorrectNumber} correctNumberBlock={correctNumberBlock}
-      onSaved={onSaved} onRenumberBlocked={onRenumberBlocked} onRenumbered={onRenumbered} />
+      onSaved={onSaved} onRenumberBlocked={onRenumberBlocked} onRenumbered={onRenumbered}
+      inYard={inYard} onSizeChanged={onSizeChanged} />
   );
 }
 
 function MasterForm_({
   registry, canEdit, canCorrectNumber, correctNumberBlock, onSaved, onRenumberBlocked, onRenumbered,
+  inYard, onSizeChanged,
 }: {
   registry: RegistryRow; canEdit: boolean;
+  inYard: boolean;
+  onSizeChanged: () => void;
   canCorrectNumber: boolean;
   correctNumberBlock: CorrectNumberBlock | null;
   onSaved: () => void;
@@ -104,6 +121,7 @@ function MasterForm_({
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ApiError | null>(null);
   const [renumbering, setRenumbering] = useState(false);
+  const [confirmSize, setConfirmSize] = useState(false);
 
   const types = useApiList<EquipmentType>('/api/master/equipment-types?pageSize=200&isActive=true');
 
@@ -115,7 +133,21 @@ function MasterForm_({
   const shown = (key: keyof MasterForm) => (submitted ? errors[key] : undefined)
     ?? (failure?.forField(key) ?? undefined);
 
+  const typeCodeOf = (id: string) => types.data?.find(t => t.equipmentTypeId === id)?.typeCode ?? null;
+  const sizeChanged = form.equipmentTypeId !== original.equipmentTypeId;
+  const oldType = typeCodeOf(original.equipmentTypeId) ?? 'not recorded';
+  const newType = typeCodeOf(form.equipmentTypeId) ?? 'not recorded';
+
+  /** Save — but a size change on a box in the yard asks first: it changes the yard, the EIR and the bookings. */
+  const askThenSave = () => {
+    setSubmitted(true);
+    if (Object.keys(errors).length > 0) return;
+    if (sizeChanged && inYard) { setConfirmSize(true); return; }
+    void save();
+  };
+
   const save = async () => {
+    setConfirmSize(false);
     setSubmitted(true);
     if (Object.keys(errors).length > 0) return;
     setSaving(true);
@@ -124,7 +156,7 @@ function MasterForm_({
       await saveRegistry(registry.containerNo, requestFrom(form, registry.rowVersion));
       toast({ variant: 'success', title: 'Container saved', message: formatContainerNo(registry.containerNo) });
       setSubmitted(false);
-      onSaved();
+      if (sizeChanged) onSizeChanged(); else onSaved();
     } catch (e) {
       const err = e instanceof ApiError ? e : new ApiError(0, 'Could not reach the Gecko API.');
       setFailure(err);
@@ -181,7 +213,8 @@ function MasterForm_({
           </Field>
 
           <Field label="Size · type" error={shown('equipmentTypeId')}
-            helper={types.error ? 'The equipment types could not be read.' : undefined}>
+            helper={types.error ? 'The equipment types could not be read.'
+              : sizeChanged ? <span className="gecko-field-hint gecko-cm-size-hint">{SIZE_CHANGE_NOTE}</span> : undefined}>
             <select className="gecko-select" value={form.equipmentTypeId} disabled={!canEdit}
               onChange={e => set('equipmentTypeId', e.target.value)}>
               <option value="">— not recorded —</option>
@@ -324,12 +357,23 @@ function MasterForm_({
               Discard
             </button>
             <button type="button" className="gecko-btn gecko-btn-primary gecko-btn-sm"
-              disabled={!dirty || saving} onClick={() => void save()}>
+              disabled={!dirty || saving} onClick={askThenSave}>
               {saving ? <><span className="gecko-spinner gecko-spinner-sm" /> Saving…</> : <><Icon name="save" size={14} /> Save</>}
             </button>
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        isOpen={confirmSize}
+        onClose={() => setConfirmSize(false)}
+        onConfirm={() => void save()}
+        variant="warning"
+        title={`Change size from ${oldType} to ${newType}?`}
+        message={SIZE_CHANGE_NOTE}
+        confirmLabel="Change size"
+        cancelLabel="Cancel"
+      />
 
       {renumbering && (
         <RenumberDialog

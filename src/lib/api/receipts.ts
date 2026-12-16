@@ -26,12 +26,20 @@ import { ApiError } from './problem';
  * it reaches Azure — so every reader must treat absent as "not banded" rather
  * than as an error.
  */
+/**
+ * One TARIFF RANGE of a line, as the printed receipt shows it (KORAKIT hotfix
+ * 2026-12-16): the API folds the slabs per range, a lump range (฿1,000 for the
+ * first 24 h) is ONE slab, and there are no zero-amount slabs.
+ * amount = quantity × rate (rate to 2 dp). Rendered as returned, never recomputed.
+ */
 export interface ReceiptSlab {
   fromQty: number;
   toQty: number;
   quantity: number;
   rate: number;
   amount: number;
+  /** The range's own name on the receipt, e.g. "24ชม.แรก", "7วันแรก"; null for later ranges. */
+  label?: string | null;
 }
 
 export interface ReceiptLine {

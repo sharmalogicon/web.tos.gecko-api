@@ -392,6 +392,8 @@ function UnitInquiry() {
                 onSaved={registry.reload}
                 onRenumberBlocked={story.reload}
                 onRenumbered={lookUp}
+                inYard={!!current?.isInYard}
+                onSizeChanged={() => { registry.reload(); story.reload(); inquiry.reload(); setAuditKey(k => k + 1); }}
               />
             )}
             {tab === 'ports' && (
