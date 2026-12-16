@@ -5,14 +5,9 @@ import { useRouter } from 'next/navigation';
 import { Icon } from '@/components/ui/Icon';
 import { useToast } from '@/components/ui/Toast';
 import { ApiError } from '@/lib/api/problem';
-import { createParty } from '@/lib/api/parties';
-import { EMPTY_PARTY, PartyForm, localErrors, requestFromForm, type PartyFormValue } from '../_components/PartyForm';
+import { createParty, duplicateCodesOf } from '@/lib/api/parties';
+import { DuplicateLinks, EMPTY_PARTY, PartyForm, localErrors, requestFromForm, type PartyFormValue } from '../_components/PartyForm';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
-
-/** "A party with this tax id and branch already exists: P001234. …" → P001234 */
-function existingCodeFrom(error: ApiError): string | null {
-  return /already exists: (\S+?)\.(?:\s|$)/.exec(error.message)?.[1] ?? null;
-}
 
 export default function NewCustomerPage() {
   const router = useRouter();
@@ -37,7 +32,8 @@ export default function NewCustomerPage() {
     }
   };
 
-  const duplicateOf = error?.status === 409 ? existingCodeFrom(error) : null;
+  /** "Duplicate customer name." / "Duplicate address." — the customer(s) it already is. */
+  const duplicateOf = duplicateCodesOf(error);
 
   return (
     <div className="gecko-stack gecko-stack-xl" style={{ maxWidth: 960, margin: '0 auto' }}>
@@ -56,11 +52,7 @@ export default function NewCustomerPage() {
 
       <ErrorBanner
         error={error}
-        action={duplicateOf ? (
-          <Link href={`/masters/customers/${encodeURIComponent(duplicateOf)}`} className="gecko-error-banner-link">
-            Open {duplicateOf}
-          </Link>
-        ) : undefined}
+        action={duplicateOf?.length ? <DuplicateLinks codes={duplicateOf} /> : undefined}
       />
 
       <div className="gecko-card" style={{ padding: 24 }}>

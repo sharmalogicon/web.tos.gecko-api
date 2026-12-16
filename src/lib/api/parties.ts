@@ -12,6 +12,7 @@
  */
 import { apiGet, apiSend } from './client';
 import type { Paged } from './use-api';
+import type { ApiError } from './problem';
 
 export type PartyRole = 'CUSTOMER' | 'SHIPPING_LINE' | 'FORWARDER' | 'HAULIER';
 
@@ -253,6 +254,27 @@ export const updateParty = (partyCode: string, body: SavePartyRequest) =>
  */
 export const deleteParty = (partyCode: string, rowVersion: string) =>
   apiSend<void>('DELETE', `${partyPath(partyCode)}?rowVersion=${encodeURIComponent(rowVersion)}`);
+
+/**
+ * THE CUSTOMER(S) A 409 SAYS THIS ONE DUPLICATES (KORAKIT 2026-12-16).
+ *
+ * A customer's name and full address must be unique among active customers;
+ * the server refuses a copy with 409 DUPLICATE_NAME / DUPLICATE_ADDRESS and
+ * names the existing code(s). `existingCodes` first, then `existingCode`, then
+ * the message ("… already exists: 20221620. …") for an older API. Null when
+ * the 409 is something else — e.g. a stale rowVersion.
+ */
+export function duplicateCodesOf(error: ApiError | null): string[] | null {
+  if (!error || error.status !== 409) return null;
+  const code = error.extension<string>('code');
+  const many = error.extension<string[]>('existingCodes');
+  const one = error.extension<string>('existingCode');
+  const said = /already exists: (\S+?)\.(?:\s|$)/.exec(error.message)?.[1] ?? null;
+  const codes = (Array.isArray(many) && many.length ? many : one ? [one] : said ? [said] : [])
+    .filter((c, i, all) => !!c && all.indexOf(c) === i);
+  if (codes.length) return codes;
+  return code === 'DUPLICATE_NAME' || code === 'DUPLICATE_ADDRESS' ? [] : null;
+}
 
 /** Client-side mirror of the API rule, for instant feedback. */
 export const isThaiTaxId = (value: string) => /^\d{13}$/.test(value);

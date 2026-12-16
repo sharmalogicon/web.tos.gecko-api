@@ -1,6 +1,7 @@
 "use client";
 import React from 'react';
 import { ApiError } from '@/lib/api/problem';
+import Link from 'next/link';
 import { CREDIT_RULE_HINT, PARTY_ROLES, customerTermsOf, isThaiTaxId, type PartyDetail, type PartyRole, type SavePartyRequest } from '@/lib/api/parties';
 import { useCommercialVocabulary } from '@/lib/api/charge-codes';
 
@@ -150,6 +151,12 @@ export function localErrors(f: PartyFormValue, original?: PartyFormValue | null)
   if (currency && !/^[A-Za-z]{3}$/.test(currency)) errors.defaultCurrency = 'A 3-letter currency code, e.g. THB.';
   if (f.remarks.trim().length > 1000) errors.remarks = 'At most 1,000 characters.';
   if (f.roles.length === 0) errors.roles = 'Pick at least one role.';
+  // A customer needs an address (KORAKIT 2026-12-16). Like the API, an edit is
+  // checked only when the address changes or the party has just become a
+  // customer, so an old customer with no address can still have its phone fixed.
+  const addressOf = (v: PartyFormValue) => [v.address, v.address2, v.city, v.state, v.postcode].map(x => x.trim()).join('|');
+  const addressAsked = !original || !original.roles.includes('CUSTOMER') || addressOf(f) !== addressOf(original);
+  if (f.roles.includes('CUSTOMER') && addressAsked && !f.address.trim()) errors.address = 'Address is required for a customer.';
   if (f.termsServed && f.roles.includes('CUSTOMER')) {
     const days = f.creditTermDays.trim();
     if (days && !(/^\d+$/.test(days) && Number(days) <= 365)) errors.creditTermDays = '0 to 365 days.';
@@ -160,6 +167,26 @@ export function localErrors(f: PartyFormValue, original?: PartyFormValue | null)
     if (f.tierCode.trim().length > 20) errors.tierCode = 'At most 20 characters.';
   }
   return errors;
+}
+
+/** A customer's name and address must be unique (KORAKIT 2026-12-16). */
+const UNIQUE_HINT = 'Must be unique: another customer with the same name / address is refused (spaces, commas and full stops are ignored).';
+
+/**
+ * "Open {code}" for each customer a 409 DUPLICATE_NAME / DUPLICATE_ADDRESS
+ * names, for the error banner's action slot.
+ */
+export function DuplicateLinks({ codes }: { codes: string[] | null }) {
+  if (!codes || codes.length === 0) return null;
+  return (
+    <>
+      {codes.map(c => (
+        <Link key={c} href={`/masters/customers/${encodeURIComponent(c)}`} className="gecko-error-banner-link">
+          Open {c}
+        </Link>
+      ))}
+    </>
+  );
 }
 
 function Field({ label, required, hint, error, children, span }: {
@@ -209,6 +236,7 @@ export function PartyForm({ value, original, onChange, showErrors, apiError, mod
       {...props}
     />
   );
+  const isCustomer = value.roles.includes('CUSTOMER');
   const toggleRole = (role: PartyRole) =>
     set({ roles: value.roles.includes(role) ? value.roles.filter(r => r !== role) : [...value.roles, role] });
 
@@ -217,7 +245,7 @@ export function PartyForm({ value, original, onChange, showErrors, apiError, mod
       <div>
         <SectionHead>Identity</SectionHead>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 16 }}>
-          <Field label="Name" error={err('nameEn')} span={2}>
+          <Field label="Name" error={err('nameEn')} span={2} hint={isCustomer ? UNIQUE_HINT : undefined}>
             {input('nameEn', { placeholder: 'e.g. Thai Agro Export Co., Ltd.', maxLength: 255, autoFocus: mode === 'create' })}
           </Field>
           <Field label="Name (official receipts)" hint="Legal name as printed on the tax invoice" error={err('nameLocal')} span={2}>
@@ -270,7 +298,8 @@ export function PartyForm({ value, original, onChange, showErrors, apiError, mod
       <div>
         <SectionHead>Address &amp; contact</SectionHead>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 16 }}>
-          <Field label="Address" error={err('address')} span={2}>{input('address', { maxLength: 255 })}</Field>
+          <Field label="Address" required={isCustomer} error={err('address')} span={2}
+            hint={isCustomer ? UNIQUE_HINT : undefined}>{input('address', { maxLength: 255 })}</Field>
           <Field label="Address line 2" error={err('address2')} span={2}>{input('address2', { maxLength: 255 })}</Field>
           <Field label="City / District" error={err('city')}>{input('city', { maxLength: 100 })}</Field>
           <Field label="Province" error={err('state')}>{input('state', { maxLength: 100 })}</Field>

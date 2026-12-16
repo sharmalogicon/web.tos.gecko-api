@@ -10,9 +10,9 @@ import { Modal } from '@/components/ui/Modal';
 import { useApi } from '@/lib/api/use-api';
 import { useSession } from '@/lib/auth/session';
 import { ApiError } from '@/lib/api/problem';
-import { CREDIT_RULE_HINT, customerTermsOf, deleteParty, partyPath, updateParty, type PartyDetail } from '@/lib/api/parties';
+import { CREDIT_RULE_HINT, customerTermsOf, deleteParty, duplicateCodesOf, partyPath, updateParty, type PartyDetail } from '@/lib/api/parties';
 import { amount } from '@/lib/api/charges';
-import { PartyForm, formFromParty, localErrors, requestFromForm, type PartyFormValue } from '../_components/PartyForm';
+import { DuplicateLinks, PartyForm, formFromParty, localErrors, requestFromForm, type PartyFormValue } from '../_components/PartyForm';
 import { RoleBadge } from '../_components/RoleBadge';
 import { ContactsSection } from '../_components/ContactsSection';
 import { formatDateTime } from '@/lib/format';
@@ -116,8 +116,13 @@ export default function CustomerDetailPage() {
     }
   };
 
-  /** 409 on edit is either a stale rowVersion or a tax id + branch that another party holds. */
-  const isStale = saveError?.status === 409 && !/already exists/.test(saveError.message);
+  /**
+   * 409 on edit is either a stale rowVersion or a duplicate name / address
+   * (DUPLICATE_NAME / DUPLICATE_ADDRESS, KORAKIT 2026-12-16). Only the first is
+   * "someone else saved it": the second names the customer it duplicates.
+   */
+  const duplicateOf = duplicateCodesOf(saveError);
+  const isStale = saveError?.status === 409 && duplicateOf === null;
   /** A delete loses the race the same way an edit does: reload and try again. */
   const deleteStale = deleteError?.status === 412;
 
@@ -218,7 +223,7 @@ export default function CustomerDetailPage() {
                 <button type="button" className="gecko-error-banner-link" onClick={() => { setEditing(false); reload(); }}>
                   <Icon name="refresh" size={14} /> Reload
                 </button>
-              ) : undefined}
+              ) : duplicateOf?.length ? <DuplicateLinks codes={duplicateOf} /> : undefined}
             />
           )}
           <div className="gecko-card" style={{ padding: 24 }}>
