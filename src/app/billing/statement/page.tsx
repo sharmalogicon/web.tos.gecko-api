@@ -41,7 +41,7 @@ import { formatContainerNo } from '@/lib/api/tos';
 import { toCsv } from '@/lib/api/reports';
 import { useCommercialVocabulary, type ChargeCode } from '@/lib/api/charge-codes';
 import {
-  amount, CHARGE_STATUS, flattenStatement, isEditableCharge, isUnpriced,
+  amount, boxesWithoutCharges, CHARGE_STATUS, flattenStatement, isEditableCharge, isUnpriced,
   payerLabel, SETTLED_LABEL, settledGroup, statementPath, whyNotEditable,
   type BookingStatement, type StatementRow,
 } from '@/lib/api/charges';
@@ -55,7 +55,7 @@ import { StatementSearchBox } from './_components/StatementSearchBox';
 import { candidateOf, ChargeAddModal, RegenerateModal, SendToInvoiceModal, WaiveSelectedModal } from './_components/StatementModals';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
 import { StatementVasModal } from './_components/StatementVasModal';
-import { isStatementVas, statementVasPath, type StatementVasMenu } from '@/lib/api/statement-vas';
+import { isStatementVas, statementVasPath, vasMoveOf, type StatementVasMenu } from '@/lib/api/statement-vas';
 
 export default function BookingStatementPage() {
   return (
@@ -113,7 +113,8 @@ type Dialog =
   | { kind: 'add'; mode: 'manual' | 'ADD' | 'UPDATE' }
   | { kind: 'waive' }
   | { kind: 'regenerate' }
-  | { kind: 'vas' }
+  /** onlyBoxIds: opened from a box with no charges yet — only that box starts ticked. */
+  | { kind: 'vas'; onlyBoxIds?: string[] }
   // 'cash-bill' never reaches a dialog — it leaves for the cash-bill screen.
   | { kind: 'send'; action: InvoiceSendAction };
 
@@ -162,6 +163,16 @@ function Statement() {
   }, [chargeCodes]);
 
   const all = useMemo(() => (s ? flattenStatement(s) : []), [s]);
+  /**
+   * The booking's current boxes with no charge line yet. The grid lists charge
+   * lines, so these would otherwise appear nowhere and look missing. Shown
+   * under the grid, information only: counts, totals and exports stay
+   * charge-line based.
+   */
+  const uncharged = useMemo(() => (s ? boxesWithoutCharges(s) : []), [s]);
+  /** Collapsed while the grid has rows, open when it is empty — until the clerk toggles it. */
+  const [unchargedOpen, setUnchargedOpen] = useState<boolean | null>(null);
+  const showUncharged = unchargedOpen ?? all.length === 0;
   const cur = s?.receipts[0]?.currencyCode ?? all[0]?.charge.currencyCode ?? 'THB';
 
   /**
@@ -520,7 +531,9 @@ function Statement() {
                       <EmptyState icon="search"
                         title={all.length === 0 ? 'Nothing charged on this booking yet' : 'No charge matches the filter'}
                         description={all.length === 0
-                          ? 'Charges appear as the boxes are quoted and gated.'
+                          ? (uncharged.length > 0
+                            ? 'No charges on this booking yet. Its boxes are listed below.'
+                            : 'Charges appear as the boxes are quoted and gated.')
                           : `All ${all.length} charges are filtered out. Clear the filter to see them.`} />
                     </td>
                   </tr>
@@ -616,6 +629,57 @@ function Statement() {
               </tbody>
             </table>
             </div>
+
+            {/* BOXES WITH NO CHARGES YET — information only, under the grid. */}
+            {uncharged.length > 0 && (
+              <div className="gecko-stmt-uncharged">
+                <button type="button" className="gecko-stmt-uncharged-head" aria-expanded={showUncharged}
+                  onClick={() => setUnchargedOpen(!showUncharged)}>
+                  <Icon name={showUncharged ? 'chevronDown' : 'chevronRight'} size={12} />
+                  Boxes with no charges yet ({uncharged.length})
+                </button>
+                {showUncharged && (
+                  <>
+                    <div className="gecko-cell-meta gecko-stmt-uncharged-help">
+                      Nothing is charged on these boxes yet. Drop-offs may be free. Use Add VAS to add a service.
+                    </div>
+                    <table className="gecko-table gecko-table-compact gecko-stmt-uncharged-table">
+                      <tbody>
+                        {uncharged.map(b => {
+                          const move = vasMoveOf(vas, b.bookingContainerId!);
+                          return (
+                            <tr key={b.bookingContainerId}>
+                              <td>
+                                {b.containerNo
+                                  ? <Link href={`/units/unit-inquiry?no=${encodeURIComponent(b.containerNo)}`}
+                                      className="gecko-mono-strong gecko-link">{formatContainerNo(b.containerNo)}</Link>
+                                  : <span className="gecko-cell-meta gecko-stmt-unnamed">not yet named</span>}
+                              </td>
+                              <td>
+                                {b.equipmentTypeCode
+                                  ? <span className="gecko-badge gecko-badge-xs gecko-badge-gray gecko-mono">{b.equipmentTypeCode}</span>
+                                  : <span className="gecko-cell-meta">—</span>}
+                              </td>
+                              <td className="gecko-cell-meta gecko-mono">{move ?? '—'}</td>
+                              <td className="gecko-num">
+                                {vas && vas.options.length > 0 && (
+                                  <button type="button" className="gecko-btn gecko-btn-ghost gecko-btn-sm" disabled={!vas.canChange}
+                                    title={vas.canChange ? 'Add the order type\'s value-added services to this box'
+                                      : 'Adding a VAS needs the statement\'s charge right or the cash counter\'s'}
+                                    onClick={() => setDialog({ kind: 'vas', onlyBoxIds: [b.bookingContainerId!] })}>
+                                    <Icon name="plus" size={12} /> Add VAS
+                                  </button>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </>
+                )}
+              </div>
+            )}
           </section>
 
           {/* ONE CARD FOR BOTH DOCUMENTS. Cash leaves a receipt, credit leaves
@@ -722,7 +786,7 @@ function Statement() {
           commercial={commercial ?? null} movements={movements} onClose={() => setDialog(null)} onDone={done} />
       )}
       {dialog?.kind === 'vas' && vas && (
-        <StatementVasModal menu={vas} onClose={() => setDialog(null)}
+        <StatementVasModal menu={vas} onlyBoxIds={dialog.onlyBoxIds} onClose={() => setDialog(null)}
           onChanged={(message, close) => {
             toast({ variant: 'success', title: 'Statement updated', message });
             reloadAll();

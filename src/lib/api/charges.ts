@@ -267,6 +267,18 @@ export const flattenStatement = (s: BookingStatement): StatementRow[] =>
   })));
 
 /**
+ * BOXES ON THE BOOKING WITH NO CHARGE YET (2026-12-16).
+ *
+ * The statement grid lists charge lines, so a box with none — a free drop-off
+ * nothing has been charged on — appeared nowhere and looked missing. The
+ * statement already sends such boxes with `lines: []`. Only CURRENT boxes:
+ * not the "loose" entry (no bookingContainerId) and not ended ones (a
+ * cancelled booking's box, one taken off).
+ */
+export const boxesWithoutCharges = (s: BookingStatement): StatementBox[] =>
+  s.boxes.filter(b => b.bookingContainerId !== null && b.isCurrent && b.endReason == null && b.lines.length === 0);
+
+/**
  * Paid or not, in the words the counter uses. The seven charge statuses are an
  * accounting distinction; a clerk asking "has this been paid?" wants three
  * answers, and WAIVED is its own because it is a decision somebody made.

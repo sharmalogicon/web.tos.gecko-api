@@ -51,21 +51,34 @@ const startPrice = (o: StatementVasOption) => {
   return n === null ? '' : String(n);
 };
 
-export function StatementVasModal({ menu, onClose, onChanged }: {
+export function StatementVasModal({ menu, onClose, onChanged, onlyBoxIds }: {
   menu: StatementVasMenu;
+  /**
+   * Start with ONLY these boxes ticked — the "Add VAS" beside a box with no
+   * charges yet. The other boxes are shown unticked, so more can be added.
+   * Without it every box that can take a VAS starts ticked, as before.
+   */
+  onlyBoxIds?: string[];
   onClose: () => void;
   /** Something was added or removed: re-read the menu and the statement. The message is the toast. */
   onChanged: (message: string, close: boolean) => void;
 }) {
   /** Only what the clerk changed; every other box follows the default (ticked when it can be added). */
-  const [choice, setChoice] = useState<Map<string, boolean>>(new Map());
+  const [choice, setChoice] = useState<Map<string, boolean>>(() => {
+    if (!onlyBoxIds) return new Map();
+    const only = new Set(onlyBoxIds);
+    return new Map(menu.options.flatMap(o => o.boxes.map(b => [boxKey(o, b), only.has(b.bookingContainerId)] as const)));
+  });
   const [qty, setQty] = useState<Record<string, string>>({});
   const [remarks, setRemarks] = useState('');
   /** Keyed options: the price typed (before VAT), what the service was, and where it goes. */
   const [price, setPrice] = useState<Record<string, string>>(
     () => Object.fromEntries(menu.options.filter(o => o.priceKeyed).map(o => [optionKey(o), startPrice(o)])));
   const [what, setWhat] = useState<Record<string, string>>({});
-  const [target, setTarget] = useState<Record<string, 'BOOKING' | 'BOXES'>>({});
+  // Opened for chosen boxes: an option that can also go on the booking starts on those boxes.
+  const [target, setTarget] = useState<Record<string, 'BOOKING' | 'BOXES'>>(() => onlyBoxIds
+    ? Object.fromEntries(menu.options.filter(o => o.priceKeyed && o.booking).map(o => [optionKey(o), 'BOXES' as const]))
+    : {});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
   /** The ON_STATEMENT line being taken off, and why. */

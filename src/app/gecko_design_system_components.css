@@ -13627,3 +13627,14 @@ th.gecko-cell-tight {
 /* ── Unit inquiry → Container Master: a size change changes it everywhere ── */
 .gecko-cm-size-hint { color: var(--gecko-warning-700); }
 .gecko-party-terms-hint { margin-top: 14px; }
+
+/* ── Booking Statement: boxes with no charges yet (under the grid, information only) ── */
+.gecko-stmt-uncharged { border-top: 1px solid var(--gecko-border); padding: 8px 12px 10px; }
+.gecko-stmt-uncharged-head {
+  display: inline-flex; align-items: center; gap: 6px; background: none; border: 0; padding: 2px 0;
+  font-size: var(--gecko-table-meta); font-weight: 600; color: var(--gecko-text-secondary); cursor: pointer;
+}
+.gecko-stmt-uncharged-help { margin: 2px 0 6px 18px; }
+.gecko-stmt-uncharged-table { margin-left: 18px; width: auto; min-width: 60%; }
+.gecko-stmt-uncharged-table td { padding-top: 4px; padding-bottom: 4px; }
+.gecko-stmt-unnamed { font-style: italic; }

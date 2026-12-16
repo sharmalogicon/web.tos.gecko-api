@@ -142,6 +142,19 @@ export const removeStatementVas = (chargeId: string, reason: string) =>
   apiSend<void>('POST', `${STATEMENT_VAS_PATH}/${chargeId}/remove`, { reason });
 
 /**
+ * A box's move as the VAS menu knows it — "full_in · pending" — for a box the
+ * statement has no charge on yet. The first option that has the box and a move
+ * says; null when the menu is not there or does not know the box.
+ */
+export function vasMoveOf(menu: StatementVasMenu | null | undefined, bookingContainerId: string): string | null {
+  for (const o of menu?.options ?? []) {
+    const b = o.boxes.find(x => x.bookingContainerId === bookingContainerId && x.movementCode);
+    if (b) return [b.movementCode, b.movementStatus].filter(Boolean).join(' · ').toLowerCase();
+  }
+  return null;
+}
+
+/**
  * A statement line that came from the VAS menu rather than a clerk's own hand.
  *
  * Both are source MANUAL; the API marks the VAS kind with an override reason
