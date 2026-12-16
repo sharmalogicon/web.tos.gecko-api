@@ -1,5 +1,5 @@
 "use client";
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Icon } from '@/components/ui/Icon';
 import { useToast } from '@/components/ui/Toast';
 import { ApiError } from '@/lib/api/problem';
@@ -22,7 +22,12 @@ import {
  * Surcharge conditions are not edited in Excel; a line that keeps its RateKey
  * keeps them.
  */
-export function ExcelImportPanel({ scheduleId, scheduleNo, versionNo, editable, onApplied, confirmWith }: {
+export function ExcelImportPanel({ scheduleId, scheduleNo, versionNo, editable, onApplied, confirmWith, pickRequest }: {
+  /**
+   * Bumped by the page's "Import from Excel" button: open the file picker here,
+   * so the upload, the preview and Apply / Cancel stay in this one panel.
+   */
+  pickRequest?: number;
   scheduleId: string;
   scheduleNo: string;
   versionNo: number;
@@ -40,6 +45,9 @@ export function ExcelImportPanel({ scheduleId, scheduleNo, versionNo, editable, 
   const [error, setError] = useState<string | null>(null);
   const [onlyProblems, setOnlyProblems] = useState(false);
   const file = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (pickRequest && editable) file.current?.click();
+  }, [pickRequest, editable]);
 
   const fail = (e: unknown) => {
     const err = e instanceof ApiError ? e : new ApiError(0, 'Could not reach the Gecko API.');

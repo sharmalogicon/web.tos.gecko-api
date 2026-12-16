@@ -22,7 +22,7 @@ import { apiSend } from '@/lib/api/client';
 import { ApiError } from '@/lib/api/problem';
 import { useSession } from '@/lib/auth/session';
 import {
-  axis, conditionText, formatDate, formatMoment, isTimeCharge, money, partySummary,
+  axis, conditionText, downloadTariffTemplate, formatDate, formatMoment, isTimeCharge, money, partySummary,
   SCOPE_RANK_LABEL, STATUS_TONE, tierLabel, TYPE_TONE,
   type FreeTimeSet, type Rate, type RateSet, type Schedule,
 } from '@/lib/api/revenue';
@@ -61,6 +61,9 @@ export default function TariffScheduleDetailPage({ params }: { params: Promise<{
   const [tab, setTab] = useState<Tab>(
     requested === 'charges' || requested === 'storage' || requested === 'activity' || requested === 'audit' ? requested : 'overview');
   const [busy, setBusy] = useState<string | null>(null);
+  /** Bumped by "Import from Excel": the Overview's Excel panel opens its file picker. */
+  const [pickRequest, setPickRequest] = useState(0);
+  const [exporting, setExporting] = useState(false);
 
   const schedule = useApi<Schedule>(`/api/revenue/tariffs/${id}`);
   const rateSet = useApi<RateSet>(`/api/revenue/tariffs/${id}/rates`);
@@ -347,6 +350,25 @@ export default function TariffScheduleDetailPage({ params }: { params: Promise<{
   const editableHere = !!s?.isEditable && canManage;
   const canApprove = can('revenue.tariff.approve');
   const isOpen = s.status === 'DRAFT' || s.status === 'PENDING';
+  const canImport = can('revenue.import.manage');
+  /** The Excel import works on drafts; the panel on Overview is where it runs. */
+  const importReady = s.status === 'DRAFT' && editableHere && canImport;
+
+  /**
+   * THIS TARIFF AS AN EXCEL WORKBOOK, any status — the same file the import
+   * reads back, saved under the server's name (e.g. SPECIAL-20221719-v2.xlsx).
+   */
+  const exportExcel = async () => {
+    setExporting(true);
+    try {
+      await downloadTariffTemplate(s.scheduleId, `${s.scheduleNo.replace(/\//g, '-')}-v${s.versionNo}.xlsx`);
+    } catch (e) {
+      const err = e instanceof ApiError ? e : new ApiError(0, 'Could not reach the Gecko API.');
+      toast({ variant: 'danger', title: err.title, message: err.detail ?? undefined });
+    } finally {
+      setExporting(false);
+    }
+  };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', minHeight: 'calc(100vh - 60px)', background: 'var(--gecko-bg-canvas)' }}>
@@ -398,6 +420,20 @@ export default function TariffScheduleDetailPage({ params }: { params: Promise<{
           <button className="gecko-btn gecko-btn-ghost gecko-btn-sm" onClick={reloadAll} aria-label="Reload">
             <Icon name="refreshCcw" size={14} />
           </button>
+          {can('revenue.tariff.view') && (
+            <button className="gecko-btn gecko-btn-outline gecko-btn-sm" disabled={exporting} onClick={() => void exportExcel()}>
+              <Icon name="download" size={14} /> {exporting ? 'Preparing…' : 'Export to Excel'}
+            </button>
+          )}
+          {canImport && (
+            <button className="gecko-btn gecko-btn-outline gecko-btn-sm" disabled={!importReady}
+              title={importReady ? 'Upload a workbook into this draft, check the preview, then apply'
+                : s.status !== 'DRAFT' ? 'Make a new version to change prices; Excel import works on drafts.'
+                : 'Changing this draft needs the tariff manage right'}
+              onClick={() => { setTab('overview'); setPickRequest(n => n + 1); }}>
+              <Icon name="upload" size={14} /> Import from Excel
+            </button>
+          )}
           {s.isEditable && canManage && (
             <Link href={`/tariff/plans/${s.scheduleId}/edit`} className="gecko-btn gecko-btn-outline gecko-btn-sm">
               <Icon name="edit" size={14} /> Edit charges
@@ -503,7 +539,7 @@ export default function TariffScheduleDetailPage({ params }: { params: Promise<{
                 when a clerk wants to drop the customer's workbook in. */}
             {s.isEditable && canManage && can('revenue.import.manage') && (
               <ExcelImportPanel scheduleId={s.scheduleId} scheduleNo={s.scheduleNo} versionNo={s.versionNo}
-                editable onApplied={reloadAll}
+                editable onApplied={reloadAll} pickRequest={pickRequest}
                 confirmWith={send => withReason(s, send)} />
             )}
             {/* Parties on the left, storage free days beside them — the shape of

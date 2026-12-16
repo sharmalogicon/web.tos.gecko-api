@@ -134,7 +134,7 @@ export default function TariffPlansPage() {
               shown a link that cannot work. */}
           {canImport && (
             <button className="gecko-btn gecko-btn-ghost gecko-btn-sm" disabled={downloading} onClick={downloadTemplate}>
-              <Icon name="download" size={16} /> {downloading ? 'Preparing…' : 'Download template'}
+              <Icon name="download" size={16} /> {downloading ? 'Preparing…' : 'Download blank workbook'}
             </button>
           )}
           <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={reload}>
