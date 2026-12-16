@@ -1562,9 +1562,12 @@ function TabCargo({ form, patch, created, readOnly, onSave, saving, error }: {
       </div>
 
       <div className="gecko-action-toolbar gecko-action-toolbar-between" style={{ alignItems: 'center' }}>
-        <div className="gecko-cell-meta gecko-flex-1">
-          {error && !error.fieldErrors ? error.message : 'Declared by the shipper — not summed from the boxes.'}
-        </div>
+        {/* A save refused as a whole (409, 5xx) says why here; a 400 marks its own
+            fields above. Was `!error.fieldErrors`, never true — fieldErrors is always
+            an object — so a refusal showed nothing at all (fixed 2026-12-16). */}
+        {error && Object.keys(error.fieldErrors).length === 0
+          ? <div className="gecko-field-error gecko-flex-1" role="alert">{error.message}</div>
+          : <div className="gecko-cell-meta gecko-flex-1">Declared by the shipper — not summed from the boxes.</div>}
         <button className="gecko-btn gecko-btn-primary gecko-btn-sm" disabled={saving || !created || readOnly} onClick={onSave}>
           <Icon name="save" size={13} /> {saving ? 'Saving…' : 'Save Cargo Details'}
         </button>
