@@ -210,6 +210,22 @@ export function MoveCard({
   /** The truck-wide `rows` message, shown by the walk-in block that caused it. */
   const rowsErr = move.error?.forField('rows');
   /**
+   * THE ROW'S REFUSAL IN ONE SENTENCE — a 409 such as BOX_RESERVED or a slot
+   * already taken. Not shown when it is already said on the row another way:
+   * a 400 marks each field it is about; a refusal with findings (BOX_REFUSED,
+   * a Save's per-row `rows`) lists them below; a box billed at another size has
+   * its own line with the document to void.
+   *
+   * Was `!move.error.fieldErrors`, which is never true — fieldErrors is always
+   * an object — so no 409 ever showed on the row (fixed 2026-12-16).
+   */
+  const errorLine = move.error
+    && Object.keys(move.error.fieldErrors).length === 0
+    && !billedAtOtherSize(move.error)
+    && !move.error.extension('findings')
+    && !move.error.extension('rows')
+    ? move.error.message : null;
+  /**
    * A REFUSED SLOT MEANS THE YARD HAS MOVED ON, so the grid is re-read.
    *
    * "Slot A-B-03-2 already holds TTNU3535354" (409) and the 400s on
@@ -490,9 +506,9 @@ export function MoveCard({
               <Icon name="info" size={13} /> <span>{move.placeMessage}</span>
             </div>
           )}
-          {move.error && !move.error.fieldErrors && (
+          {errorLine && (
             <div className="gecko-eirin-finding gecko-eirin-finding-block">
-              <Icon name="alertCircle" size={13} /> {move.error.message}
+              <Icon name="alertCircle" size={13} /> <span>{errorLine}</span>
             </div>
           )}
           {/* Billed as another size on its last receipt / invoice: void that first. */}
