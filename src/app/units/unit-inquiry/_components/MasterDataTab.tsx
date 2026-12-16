@@ -9,14 +9,16 @@ import { PartyPicker } from '@/components/ui/PartyPicker';
 import { type EquipmentType } from '@/lib/api/equipment-types';
 import {
   MATERIALS, OWNERSHIP_TYPES, REGISTRY_STATUSES,
-  fromRegistry, isDirty, localErrors, requestFrom, saveRegistry,
-  type MasterForm, type RegistryRow,
+  billedAtOtherSize, billedDocumentHref, fromRegistry, isDirty, localErrors, requestFrom, saveRegistry,
+  type BilledAtOtherSize, type MasterForm, type RegistryRow,
 } from '@/lib/api/container-master';
 import { RenumberDialog, renumberSummary } from './RenumberDialog';
 import { formatContainerNo } from '@/lib/api/tos';
 import { formatDateTime } from '@/lib/format';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { Modal } from '@/components/ui/Modal';
+import Link from 'next/link';
 import { type CorrectNumberBlock } from '@/lib/api/container-story';
 
 /** What a size change does, said under the field and in the confirm (KORAKIT hotfix 2026-12-16). */
@@ -122,6 +124,8 @@ function MasterForm_({
   const [failure, setFailure] = useState<ApiError | null>(null);
   const [renumbering, setRenumbering] = useState(false);
   const [confirmSize, setConfirmSize] = useState(false);
+  /** The size is billed on a receipt / invoice that must be voided first. The form keeps what was typed. */
+  const [billed, setBilled] = useState<BilledAtOtherSize | null>(null);
 
   const types = useApiList<EquipmentType>('/api/master/equipment-types?pageSize=200&isActive=true');
 
@@ -159,6 +163,10 @@ function MasterForm_({
       if (sizeChanged) onSizeChanged(); else onSaved();
     } catch (e) {
       const err = e instanceof ApiError ? e : new ApiError(0, 'Could not reach the Gecko API.');
+      // Not a row-version conflict: nothing changed, and the size stays until the
+      // document is voided. Say which document, and do not re-read the form away.
+      const block = billedAtOtherSize(err);
+      if (block) { setBilled(block); return; }
       setFailure(err);
       // A 409 means somebody else saved first; re-reading is the only way forward.
       if (err.status === 409) onSaved();
@@ -362,6 +370,27 @@ function MasterForm_({
             </button>
           </div>
         </div>
+      )}
+
+      {billed && (
+        <Modal isOpen onClose={() => setBilled(null)} size="md" title={`Void ${billed.documentNo} first`}
+          footer={
+            <>
+              {billedDocumentHref(billed) && (
+                <Link href={billedDocumentHref(billed)!} className="gecko-btn gecko-btn-outline gecko-btn-sm">
+                  <Icon name="fileText" size={13} /> Open {billed.documentNo}
+                </Link>
+              )}
+              <button type="button" className="gecko-btn gecko-btn-primary gecko-btn-sm" onClick={() => setBilled(null)}>Close</button>
+            </>
+          }>
+          <div className="gecko-stack">
+            <div>{billed.detail}</div>
+            <div className="gecko-cell-meta">
+              The size stays {billed.billedType ?? 'as billed'} until {billed.documentNo} is voided.
+            </div>
+          </div>
+        </Modal>
       )}
 
       <ConfirmDialog

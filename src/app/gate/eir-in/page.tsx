@@ -691,6 +691,14 @@ export default function GateInPage() {
       }
 
       setSaveError(problem);
+      // The box is billed as another size on its last receipt / invoice
+      // (INVOICED_AT_OTHER_SIZE): nothing was charged. The refusal names the box,
+      // so it goes on that row, with a link to the document to void.
+      if (problem.extension<string>('code') === 'INVOICED_AT_OTHER_SIZE') {
+        const box = normaliseBox(problem.extension<string>('containerNo') ?? '');
+        const row = rows.find(m => !!box && normaliseBox(m.containerNo) === box);
+        if (row) patchMove(row.key, { error: problem });
+      }
       // BOX_RESERVED on the Save names no row: it is the row whose box the
       // message names. The hold goes on that row, with its Release.
       if (isBoxReserved(problem)) {

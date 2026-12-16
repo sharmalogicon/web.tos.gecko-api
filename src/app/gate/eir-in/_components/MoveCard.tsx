@@ -14,6 +14,7 @@ import { useConditions } from '@/lib/api/lookups';
 import { formatContainerNo, shownFindings, type GateFinding } from '@/lib/api/tos';
 import { formatDateTime, formatTime } from '@/lib/format';
 import { holdFromFindings, type BoxHold } from '@/lib/api/gate-trips';
+import { billedAtOtherSize, billedDocumentHref } from '@/lib/api/container-master';
 import { GateField } from '../../_components/GateField';
 import { VasPanel } from './VasPanel';
 import { DamagePanel } from './DamagePanel';
@@ -494,6 +495,20 @@ export function MoveCard({
               <Icon name="alertCircle" size={13} /> {move.error.message}
             </div>
           )}
+          {/* Billed as another size on its last receipt / invoice: void that first. */}
+          {(() => {
+            const billed = billedAtOtherSize(move.error);
+            const href = billed ? billedDocumentHref(billed) : null;
+            return billed && href ? (
+              <div className="gecko-eirin-finding gecko-eirin-finding-block">
+                <Icon name="fileText" size={13} />
+                <span>
+                  {billed.detail}{' '}
+                  <Link href={href} className="gecko-link" target="_blank" rel="noopener noreferrer">Open {billed.documentNo}</Link>
+                </span>
+              </div>
+            ) : null;
+          })()}
           {/* A pick-up has no Skip Elec Charges box to hang this on, so a
               400 on the field (which hiding the box should prevent) lands here. */}
           {!drop && err('skipPowerCharge') && (

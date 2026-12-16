@@ -25,6 +25,7 @@
 import { apiSend } from './client';
 import { useApi } from './use-api';
 import type { RegistryContainer } from './container-story';
+import type { ApiError } from './problem';
 
 // ─── permissions ──────────────────────────────────────────────────────────────
 
@@ -283,6 +284,44 @@ export function localErrors(form: MasterForm): Partial<Record<keyof MasterForm, 
  * /gate/container-status all link into it. Everything that wants to open a box
  * goes through here, so the day the route does move, it moves once.
  */
+/**
+ * THE BOX IS BILLED AS ANOTHER SIZE (KORAKIT 2026-12-16).
+ *
+ * A size / type change is refused (409 INVOICED_AT_OTHER_SIZE) while the box's
+ * LAST issued, not-voided cash receipt or credit invoice billed it at another
+ * size. Nothing was changed; voiding that document lets the same change through.
+ * Comes from the Container Master save and from the gate Save of a walk-in.
+ */
+export interface BilledAtOtherSize {
+  containerNo: string | null;
+  documentNo: string;
+  /** RECEIPT (cash receipt) or INVOICE (credit invoice). */
+  documentType: 'RECEIPT' | 'INVOICE' | string;
+  documentId: string | null;
+  billedType: string | null;
+  detail: string;
+}
+
+export function billedAtOtherSize(problem: ApiError | null | undefined): BilledAtOtherSize | null {
+  if (!problem || problem.status !== 409 || problem.extension<string>('code') !== 'INVOICED_AT_OTHER_SIZE') return null;
+  const documentNo = problem.extension<string>('documentNo') ?? '';
+  return {
+    containerNo: problem.extension<string>('containerNo') ?? null,
+    documentNo,
+    documentType: problem.extension<string>('documentType') ?? 'RECEIPT',
+    documentId: problem.extension<string>('documentId') ?? null,
+    billedType: problem.extension<string>('billedType') ?? null,
+    detail: problem.detail ?? problem.message,
+  };
+}
+
+/** Where the blocking document opens: a receipt by id (else by number), a credit invoice by id. */
+export function billedDocumentHref(b: BilledAtOtherSize): string | null {
+  if (b.documentType === 'INVOICE') return b.documentId ? `/billing/invoices/${encodeURIComponent(b.documentId)}` : null;
+  if (b.documentId) return `/billing/receipts/${encodeURIComponent(b.documentId)}`;
+  return b.documentNo ? `/billing/receipts/by-no/${encodeURIComponent(b.documentNo)}` : null;
+}
+
 export const masterPath = (no: string) => `/units/unit-inquiry?no=${encodeURIComponent(no)}`;
 
 export const registryWritePath = (no: string) => `/api/master/containers/${encodeURIComponent(no)}`;
