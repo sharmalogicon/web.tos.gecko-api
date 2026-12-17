@@ -218,7 +218,7 @@ export default function AccountsReportsPage() {
                   <span className={`gecko-badge ${x.status === 'VOIDED' ? 'gecko-badge-gray' : 'gecko-badge-success'}`}>{x.status === 'VOIDED' ? 'Deleted' : 'Issued'}</span>
                   {x.voidReason && <div className="gecko-cell-meta gecko-truncate" style={{ maxWidth: 160 }} title={x.voidReason}>{x.voidReason}</div>}
                   {mayVoid && x.status === 'ISSUED' && (
-                    <button className="gecko-btn gecko-btn-danger gecko-btn-sm" onClick={() => setVoiding(x)} title="Delete — only before the box has moved">
+                    <button className="gecko-btn gecko-btn-danger gecko-btn-sm" onClick={() => setVoiding(x)} title="Delete this receipt">
                       <Icon name="trash" size={12} /> Delete
                     </button>
                   )}

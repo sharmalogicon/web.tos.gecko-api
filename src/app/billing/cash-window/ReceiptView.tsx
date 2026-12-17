@@ -8,6 +8,7 @@ import { cashInvoicePdfPath, couponPdfPath } from '@/lib/api/receipts';
 import { openPdf } from '@/lib/api/open-pdf';
 import { formatDateTime } from '@/lib/format';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
+import { RECEIPT_DELETED_REMINDER } from '@/app/billing/_components/VoidReceiptModal';
 
 /**
  * The receipt — the Thai tax invoice the driver carries to the gate.
@@ -124,6 +125,9 @@ export function ReceiptView({ receipt, depot, onPrint, onNext, onVoid, onSplit, 
             {voided && receipt.voidReason && (
               <div style={{ color: 'var(--gecko-error-700)', fontSize: 13 }}>Deleted: {receipt.voidReason}</div>
             )}
+            {voided && !receipt.replacedByReceiptNo && (
+              <div className="gecko-cell-meta">{RECEIPT_DELETED_REMINDER}</div>
+            )}
             {receipt.replacesReceiptNo && (
               <div className="gecko-text-muted" style={{ fontSize: 13 }}>Replaces deleted receipt {receipt.replacesReceiptNo}</div>
             )}
@@ -195,7 +199,7 @@ export function ReceiptView({ receipt, depot, onPrint, onNext, onVoid, onSplit, 
             </button>
           )}
           {onVoid && !voided && (
-            <button className="gecko-btn gecko-btn-danger" onClick={onVoid} title="Keyed wrong? Delete it before the box moves, then take the payment again">
+            <button className="gecko-btn gecko-btn-danger" onClick={onVoid} title="Keyed wrong? Delete it, then take the payment again">
               <Icon name="trash" size={16} /> Delete
             </button>
           )}

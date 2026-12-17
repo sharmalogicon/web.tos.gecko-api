@@ -13638,3 +13638,17 @@ th.gecko-cell-tight {
 .gecko-stmt-uncharged-table { margin-left: 18px; width: auto; min-width: 60%; }
 .gecko-stmt-uncharged-table td { padding-top: 4px; padding-bottom: 4px; }
 .gecko-stmt-unnamed { font-style: italic; }
+
+/* Gate Save overlay: the clerk's one way out of a long wait (Cancel or Esc). */
+.gecko-gate-saving { max-width: 420px; text-align: center; }
+.gecko-gate-saving-cancel {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.gecko-gate-saving-note {
+  font-size: 12px;
+  color: var(--gecko-text-secondary);
+  max-width: 340px;
+}

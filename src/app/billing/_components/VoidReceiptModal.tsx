@@ -11,9 +11,15 @@ import { ErrorBanner } from '@/components/ui/ErrorBanner';
  * Void a wrong receipt — POST /api/revenue/window/receipts/{id}/void
  * (revenue.receipt.void). The receipt keeps its number and prints VOID, its
  * charges are cancelled and its gate coupons withdrawn; the customer then pays
- * again on a new receipt that names this one. The API refuses once the box has
- * moved on it (409), and says why.
+ * again on a new receipt that names this one. The API allows it after the box
+ * has moved on it too; the box's gate movement then stays, and has to be
+ * deleted and keyed again on its own — which is what the reminder says.
  */
+
+/** Said after every receipt delete, and on the deleted receipt until it is replaced. */
+export const RECEIPT_DELETED_REMINDER =
+  'If the box already went through the gate on it, delete that movement too, then key it again.';
+
 export function VoidReceiptModal({ receipt, onClose, onVoided }: {
   receipt: { receiptId: string; receiptNo: string; total: number; payerName?: string | null };
   onClose: () => void;

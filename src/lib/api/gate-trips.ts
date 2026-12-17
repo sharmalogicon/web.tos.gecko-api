@@ -335,8 +335,8 @@ export interface TripSaveResult {
  * twice. A new key is minted only for a genuinely new attempt — which is why
  * agreeing to a type change takes a fresh one.
  */
-export const saveTrip = (body: TripSaveRequest, idempotencyKey: string) =>
-  apiSend<TripSaveResult>('POST', '/api/tos/gate/trips', body, idempotencyKey);
+export const saveTrip = (body: TripSaveRequest, idempotencyKey: string, signal?: AbortSignal) =>
+  apiSend<TripSaveResult>('POST', '/api/tos/gate/trips', body, idempotencyKey, signal);
 
 /* ── what the Save can refuse with ──────────────────────────────────────── */
 

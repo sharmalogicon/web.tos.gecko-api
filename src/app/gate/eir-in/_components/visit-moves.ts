@@ -1038,6 +1038,8 @@ export const MODE_LABELS: Record<string, string> = {
 export function chargeNote(error: ApiError | null | undefined): string | null {
   if (!error) return null;
   if (error.extension<boolean>('charged') === false) return 'Nothing was charged.';
+  // A stopped wait already says what may have happened, and that Save again is safe.
+  if (error.code === 'SAVE_CANCELLED') return null;
   if (error.status === 0 || error.status >= 500)
     return "If the truck's receipt did not print, Save again: the same Save is never charged twice.";
   return null;

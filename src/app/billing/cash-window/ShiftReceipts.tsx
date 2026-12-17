@@ -94,7 +94,7 @@ export function ShiftReceipts({ shift, onReprint, mayVoid = false, onVoided }: {
                       </button>
                       {mayVoid && r.status === 'ISSUED' && (
                         <button type="button" className="gecko-btn gecko-btn-sm gecko-btn-danger" style={{ marginLeft: 4 }}
-                          onClick={() => setVoiding(r)} title="Delete this receipt — before the box has moved">
+                          onClick={() => setVoiding(r)} title="Delete this receipt">
                           <Icon name="trash" size={14} /> Delete
                         </button>
                       )}

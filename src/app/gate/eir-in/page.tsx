@@ -21,6 +21,7 @@ import { MoveCard } from './_components/MoveCard';
 import { GatePaymentPanel } from './_components/GatePaymentPanel';
 import { TypeChangeDialog } from './_components/TypeChangeDialog';
 import { SavedTripPanel } from './_components/SavedTripPanel';
+import { GateSaveOverlay, useGateSave } from '../_components/useGateSave';
 import type { BookableBox } from '../_components/BookingPicker';
 import {
   useWalkInOrderTypes, walkInOrderTypeFor, type WalkInBox,
@@ -123,7 +124,8 @@ export default function GateInPage() {
   const [truckError, setTruckError] = useState<ApiError | null>(null);
   const [saveError, setSaveError] = useState<ApiError | null>(null);
   const [typeAsk, setTypeAsk] = useState<TripRefusalRow[] | null>(null);
-  const [saving, setSaving] = useState(false);
+  /** The Save in flight: its overlay text, its one automatic resend, and the clerk's way to stop waiting. */
+  const { active: saving, message: savingMessage, run: runSave, cancel: cancelSave, isBusy: saveBusy } = useGateSave();
 
   const [payerName, setPayerName] = useState('');
 
@@ -597,10 +599,9 @@ export default function GateInPage() {
    * gating the truck twice.
    */
   const save = useCallback(async (acceptTypeChange = false) => {
-    if (!branchId || saving) return;
+    if (!branchId || saving || saveBusy()) return;
     const rows = moves.filter(m => !m.result);
     if (rows.length === 0) return;
-    setSaving(true);
     setSaveError(null);
     setTypeAsk(null);
 
@@ -625,34 +626,44 @@ export default function GateInPage() {
     const gateAt = instantFromLocalInput(truck.transactionAt);
     setIdempotencyKey(key);
 
-    try {
-      const answer = await saveTrip({
-        branchId, draftId,
-        truck: {
-          plate: truck.plate.trim().toUpperCase(),
-          trailerPlate: truck.trailerPlate.trim() || null,
-          driverName: truck.driverName.trim() || null,
-          driverLicence: truck.driverLicenceNo.trim() || null,
-          driverMobile: truck.driverMobile.trim() || null,
-          arrivedAt: gateAt,
-          haulierCode: truck.haulierCode || null,
-          truckCategoryCode: truckCategoryCode || null,
-        },
-        rows: rows.map(m => moveToTripRow(acceptTypeChange ? { ...m, acceptTypeChange: true } : m, branchId, gateAt)),
-        // The truck-wide list, kept for an older API. A current one ignores it,
-        // because every row now carries its own `vas`.
-        vas: [...new Set(rows.flatMap(vasToCharge))],
-        payment: cashTotal > 0
-          ? {
-            // No name: the receipt goes to the first row's customer (§23.1).
-            payer: { name: payerName.trim() || null, taxId: null, branchNo: null, address: null },
-            payments: [{ channel: 'CASH', amount: nett }],
-            expectedTotal: cashTotal,
-            withholdingTax: wht,
-          }
-          : null,
-      }, key);
-
+    /**
+     * The same body and the same key on every send: an automatic resend (the
+     * cash window catching up) is this Save again, not a new one.
+     */
+    const outcome = await runSave(signal => saveTrip({
+      branchId, draftId,
+      truck: {
+        plate: truck.plate.trim().toUpperCase(),
+        trailerPlate: truck.trailerPlate.trim() || null,
+        driverName: truck.driverName.trim() || null,
+        driverLicence: truck.driverLicenceNo.trim() || null,
+        driverMobile: truck.driverMobile.trim() || null,
+        arrivedAt: gateAt,
+        haulierCode: truck.haulierCode || null,
+        truckCategoryCode: truckCategoryCode || null,
+      },
+      rows: rows.map(m => moveToTripRow(acceptTypeChange ? { ...m, acceptTypeChange: true } : m, branchId, gateAt)),
+      // The truck-wide list, kept for an older API. A current one ignores it,
+      // because every row now carries its own `vas`.
+      vas: [...new Set(rows.flatMap(vasToCharge))],
+      payment: cashTotal > 0
+        ? {
+          // No name: the receipt goes to the first row's customer (§23.1).
+          payer: { name: payerName.trim() || null, taxId: null, branchNo: null, address: null },
+          payments: [{ channel: 'CASH', amount: nett }],
+          expectedTotal: cashTotal,
+          withholdingTax: wht,
+        }
+        : null,
+    }, key, signal), {
+      money: cashTotal > 0,
+      what: cashTotal > 0 ? 'gated the truck and taken the payment' : 'gated the truck',
+    });
+    if (outcome.kind === 'busy') return;
+    // The clerk stopped waiting. The key is kept, so Save again replays.
+    if (outcome.kind === 'cancelled') { setSaveError(outcome.error); return; }
+    if (outcome.kind === 'ok') {
+      const answer = outcome.value;
       setResult(answer);
       if (answer.truckVisitId && answer.visitNo) {
         setVisit({ truckVisitId: answer.truckVisitId, visitNo: answer.visitNo });
@@ -676,7 +687,10 @@ export default function GateInPage() {
         message: [gated ? `${gated} gated in` : '', planned ? `${planned} planned for collection` : '']
           .filter(Boolean).join(' · ') || 'Saved.',
       });
-    } catch (e) {
+      return;
+    }
+    {
+      const e = outcome.error;
       const problem = e instanceof ApiError ? e : new ApiError(0, 'The truck could not be saved.');
       const code = problem.extension<string>('code');
       const refusedRows = problem.extension<TripRefusalRow[]>('rows') ?? [];
@@ -686,7 +700,6 @@ export default function GateInPage() {
       // changes what the customer was quoted.
       if (code === 'TYPE_MISMATCH' && refusedRows.some(r => r.canChange)) {
         setTypeAsk(refusedRows.filter(r => r.canChange));
-        setSaving(false);
         return;
       }
 
@@ -730,10 +743,8 @@ export default function GateInPage() {
         if (!got && !keyed) return m;
         return { ...m, findings: got?.findings ?? m.findings, error: problem };
       }));
-    } finally {
-      setSaving(false);
     }
-  }, [branchId, cashTotal, draftId, idempotencyKey, learnHold, moves, nett, patchMove, payerName, saving, toast, truck, wht]);
+  }, [branchId, cashTotal, draftId, idempotencyKey, learnHold, moves, nett, patchMove, payerName, runSave, saveBusy, saving, toast, truck, wht]);
 
   const startAnother = () => {
     setMoves([]); setVisit(null); setResult(null); setOpenKey(null);
@@ -813,19 +824,7 @@ export default function GateInPage() {
           "working" from "hung", so the page says so and takes the keyboard
           away: a second Save while the first is in flight is the one thing
           nobody wants at a barrier. */}
-      {saving && (
-        <div className="gecko-loading-overlay" role="status" aria-live="assertive">
-          <div className="gecko-gate-saving">
-            <span className="gecko-spinner gecko-spinner-lg" />
-            <div className="gecko-gate-saving-title">Gating the truck…</div>
-            <div className="gecko-cell-meta">
-              {cashTotal > 0
-                ? 'Taking the payment and issuing the receipt. Do not close this page.'
-                : 'Recording the gate transactions. Do not close this page.'}
-            </div>
-          </div>
-        </div>
-      )}
+      {saving && <GateSaveOverlay title="Gating the truck…" message={savingMessage} onCancel={cancelSave} />}
 
       <div className="gecko-page-header">
         <div className="gecko-page-header-left">

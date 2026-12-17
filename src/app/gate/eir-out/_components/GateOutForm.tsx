@@ -33,6 +33,7 @@ import { truckReceipts, useGateOutReceipts } from './gate-out-receipts';
 import { DateField } from '@/components/ui/DateField';
 import { instantFromLocalInput, localInputValue } from '@/lib/format';
 import { GateOutReprints, RowCouponLink } from './GateOutReprints';
+import { GateSaveOverlay, SAVE_CANCELLED, isCashWindowNotReady, useGateSave } from '../../_components/useGateSave';
 
 /**
  * GATE OUT — the truck in front of the clerk, and what it came to collect.
@@ -69,7 +70,8 @@ export function GateOutForm() {
   /** Bumped after a release or a pick-up cancel, so an open visit log re-reads. */
   const [auditKey, setAuditKey] = useState(0);
   const [loadingVisit, setLoadingVisit] = useState(false);
-  const [saving, setSaving] = useState(false);
+  /** The release in flight: its overlay text, its one automatic resend, and the clerk's way to stop waiting. */
+  const { active: saving, message: savingMessage, run: runSave, cancel: cancelSave, isBusy: saveBusy } = useGateSave();
   /** Which released EIR is being fetched — the pressed link spins, not all of them. */
   const [printingEir, setPrintingEir] = useState<string | null>(null);
 
@@ -94,7 +96,12 @@ export function GateOutForm() {
     }
   };
   const [departing, setDeparting] = useState(false);
-  const [idempotencyKey, setIdempotencyKey] = useState<string | null>(null);
+  /**
+   * The release attempt: its Idempotency-Key AND its draft, minted together and
+   * kept together. A resend with the same key but a new draft is a different
+   * body to the server, not the same Save again.
+   */
+  const [attempt, setAttempt] = useState<{ key: string; draftId: string } | null>(null);
   const [result, setResult] = useState<TripSaveResult | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   /**
@@ -135,7 +142,7 @@ export function GateOutForm() {
     setRows([]);
     setResult(null);
     setError(null);
-    setIdempotencyKey(null);
+    setAttempt(null);
     resetPaid();
     setGateAt(localInputValue());
     setArrivedAt(v.arrivedAt ?? v.gateInAt ?? null);
@@ -182,21 +189,25 @@ export function GateOutForm() {
 
   /** Release every row that is ready, in one call. */
   const release = useCallback(async () => {
-    if (!branchId || saving || ready.length === 0 || clockIssue || rowClock) return;
-    setSaving(true);
+    if (!branchId || saving || saveBusy() || ready.length === 0 || clockIssue || rowClock) return;
     setError(null);
-    const key = idempotencyKey ?? crypto.randomUUID();
-    setIdempotencyKey(key);
-    try {
-      const answer = await saveTrip({
-        branchId,
-        draftId: crypto.randomUUID(),
-        // The visit, not a truck block: this truck is already inside, and
-        // naming it again would open a second visit for one arrival.
-        truckVisitId: truck.truckVisitId,
-        rows: ready.map(r => releaseToTripRow(r, branchId, instantFromLocalInput(gateAt))),
-      }, key);
-
+    const current = attempt ?? { key: crypto.randomUUID(), draftId: crypto.randomUUID() };
+    setAttempt(current);
+    const outcome = await runSave(signal => saveTrip({
+      branchId,
+      draftId: current.draftId,
+      // The visit, not a truck block: this truck is already inside, and
+      // naming it again would open a second visit for one arrival.
+      truckVisitId: truck.truckVisitId,
+      rows: ready.map(r => releaseToTripRow(r, branchId, instantFromLocalInput(gateAt))),
+    }, current.key, signal), { money: false, what: 'released the boxes' });
+    if (outcome.kind === 'busy') return;
+    // The clerk stopped waiting. The attempt is kept, so Save again replays.
+    if (outcome.kind === 'cancelled') { setError(outcome.error); return; }
+    if (outcome.kind === 'ok') {
+      const answer = outcome.value;
+      // Answered: the next release (boxes still to load) is a new attempt.
+      setAttempt(null);
       setResult(answer);
       setAuditKey(k => k + 1);
       setRows(cur => cur.map(r => {
@@ -214,7 +225,10 @@ export function GateOutForm() {
           ? 'Nothing left to collect — the truck is out.'
           : `${answer.rows.filter(r => r.status === 'GATED').length} box(es) released.`,
       });
-    } catch (e) {
+      return;
+    }
+    {
+      const e = outcome.error;
       const problem = e instanceof ApiError ? e : new ApiError(0, 'The boxes could not be released.');
       const refused = problem.extension<TripRefusalRow[]>('rows') ?? [];
       setError(problem);
@@ -224,10 +238,8 @@ export function GateOutForm() {
         const got = refused.find(x => x.index === i);
         return got ? { ...r, findings: got.findings ?? [], error: problem } : r;
       }));
-    } finally {
-      setSaving(false);
     }
-  }, [branchId, clockIssue, gateAt, idempotencyKey, ready, rowClock, saving, toast, truck.truckVisitId]);
+  }, [attempt, branchId, clockIssue, gateAt, ready, rowClock, runSave, saveBusy, saving, toast, truck.truckVisitId]);
 
   /** The truck leaves. Refused while it still has a box to collect. */
   async function depart() {
@@ -261,7 +273,7 @@ export function GateOutForm() {
 
   const clear = () => {
     setTruck(blankGateOutTruck());
-    setRows([]); setResult(null); setError(null); setIdempotencyKey(null);
+    setRows([]); setResult(null); setError(null); setAttempt(null);
     setGateAt(localInputValue()); setArrivedAt(null);
     paid.reset();
   };
@@ -343,12 +355,18 @@ export function GateOutForm() {
             <DateField withTime value={gateAt} disabled={!picked || outstanding.length === 0}
               max={localInputValue().slice(0, 10)} invalid={!!timeIssue}
               aria-label="Gate out date"
-              onChange={v => { setGateAt(v); setIdempotencyKey(null); }} />
+              onChange={v => { setGateAt(v); setAttempt(null); }} />
           </GateField>
         </div>
       </div>
 
-      <ErrorBanner error={error} fallback="The truck could not be gated out." />
+      {saving && <GateSaveOverlay title="Releasing the boxes…" message={savingMessage} onCancel={cancelSave} />}
+      {/* Save again only where the release never got a clean answer — the same
+          attempt replays, so it cannot release a box twice. */}
+      <ErrorBanner error={error} fallback="The truck could not be gated out."
+        retry={error && outstanding.length > 0
+          && (error.code === SAVE_CANCELLED || error.status === 0 || error.status >= 500 || isCashWindowNotReady(error))
+          ? { onClick: () => void release(), busy: saving } : undefined} />
 
       {/* ── 2 · what it came to collect ─────────────────────────────────── */}
       {picked && (

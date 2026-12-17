@@ -17,7 +17,7 @@ import {
 import { useSetting, useTruckCategories } from '@/lib/api/lookups';
 import { DrawerBar } from './DrawerBar';
 import { ShiftReceipts } from './ShiftReceipts';
-import { VoidReceiptModal } from '../_components/VoidReceiptModal';
+import { RECEIPT_DELETED_REMINDER, VoidReceiptModal } from '../_components/VoidReceiptModal';
 import { SplitReceiptModal } from '../_components/SplitReceiptModal';
 import { canChangePayer, printReceiptParts, printedPartsToast } from '@/lib/api/receipts';
 import { ReceiptView, usePrintReceipt } from './ReceiptView';
@@ -399,7 +399,7 @@ export default function CashWindowPage() {
         <ShiftReceipts shift={shift} onReprint={r => { setReceipt(r); window.scrollTo({ top: 0 }); }}
           mayVoid={mayVoid}
           onVoided={v => {
-            toast.toast({ variant: 'warning', title: `${v.receiptNo} deleted`, message: 'Take the payment again for the right customer or box.' });
+            toast.toast({ variant: 'warning', title: `${v.receiptNo} deleted`, message: RECEIPT_DELETED_REMINDER });
             if (receipt?.receiptId === v.receiptId) setReceipt(v);
             loadShift();
           }} />
@@ -410,7 +410,7 @@ export default function CashWindowPage() {
           onVoided={v => {
             setVoidingReceipt(null);
             setReceipt(v);
-            toast.toast({ variant: 'warning', title: `${v.receiptNo} deleted`, message: 'Take the payment again for the right customer or box.' });
+            toast.toast({ variant: 'warning', title: `${v.receiptNo} deleted`, message: RECEIPT_DELETED_REMINDER });
             loadShift();
           }} />
       )}

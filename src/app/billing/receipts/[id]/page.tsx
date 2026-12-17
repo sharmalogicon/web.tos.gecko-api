@@ -36,6 +36,7 @@ import { SplitReceiptModal } from '../../_components/SplitReceiptModal';
 import { AuditLogSection } from '@/components/audit/AuditLogSection';
 import { openPdf } from '@/lib/api/open-pdf';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
+import { RECEIPT_DELETED_REMINDER } from '@/app/billing/_components/VoidReceiptModal';
 
 export default function CashBillPage() {
   const params = useParams<{ id: string }>();
@@ -164,6 +165,7 @@ export default function CashBillPage() {
                 This receipt was deleted{r.voidedAt ? ` on ${r.voidedAt.slice(0, 10)}` : ''}
                 {r.voidReason ? ` — ${r.voidReason}` : ''}.
                 {r.replacedByReceiptNo && <> It was replaced by <strong>{r.replacedByReceiptNo}</strong>.</>}
+                {!r.replacedByReceiptNo && !(r.splitIntoReceiptNos?.length) && <> {RECEIPT_DELETED_REMINDER}</>}
                 {/* A split names several replacements, each its own document. */}
                 {(r.splitIntoReceiptNos?.length ?? 0) > 0 && (
                   <span className="gecko-split-trail">
@@ -402,7 +404,7 @@ export default function CashBillPage() {
           onClose={() => setVoiding(false)}
           onDone={() => {
             setVoiding(false);
-            toast({ variant: 'success', title: 'Receipt deleted', message: r.receiptNo });
+            toast({ variant: 'success', title: 'Receipt deleted', message: RECEIPT_DELETED_REMINDER });
             reload();
             touchedAudit();
           }}

@@ -142,7 +142,9 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
 async function reach(path: string, init: RequestInit, token: string | undefined, binary: boolean): Promise<Response> {
   try {
     return await send(path, init, token, binary);
-  } catch {
+  } catch (e) {
+    // The caller stopped waiting on purpose: that is not "offline".
+    if (init.signal?.aborted) throw e;
     throw offlineError();
   }
 }
@@ -162,11 +164,13 @@ async function authorised(path: string, init: RequestInit, binary: boolean): Pro
 }
 
 export const apiGet = <T>(path: string) => api<T>(path);
-export const apiSend = <T>(method: string, path: string, body?: unknown, idempotencyKey?: string) =>
+export const apiSend = <T>(method: string, path: string, body?: unknown, idempotencyKey?: string,
+  signal?: AbortSignal) =>
   api<T>(path, {
     method,
     body: body === undefined ? undefined : JSON.stringify(body),
     headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
+    signal,
   });
 
 /**
