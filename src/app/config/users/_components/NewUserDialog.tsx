@@ -89,8 +89,9 @@ export function NewUserDialog({ roles, onClose, onCreated }: {
       if (ac.signal.aborted) {
         setFailure(new ApiError(0, 'Stopped. The user may still have been created: check the list before saving again '
           + '(saving twice cannot make two; it answers "already exists").', {}, 'SAVE_CANCELLED', 'Stopped waiting'));
-      } else if (e instanceof ApiError && e.status === 404) {
-        setFailure(new ApiError(404, 'This server cannot create a user directly yet. Use “Invite user” for now.',
+      } else if (e instanceof ApiError && (e.status === 404 || e.status === 405)) {
+        // An API without the endpoint: 404, or 405 because GET /api/users exists.
+        setFailure(new ApiError(e.status, 'This server cannot create a user directly yet. Use “Invite user” for now.',
           {}, undefined, 'New user is not available yet'));
       } else {
         setFailure(e instanceof ApiError ? e : new ApiError(0, 'Could not reach the Gecko API.'));
