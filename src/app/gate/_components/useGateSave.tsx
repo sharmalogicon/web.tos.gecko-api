@@ -1,6 +1,7 @@
 "use client";
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError } from '@/lib/api/problem';
+import { BusyOverlay } from '@/components/ui/BusyOverlay';
 
 /**
  * THE GATE SAVE, WAITED FOR ON ONE CLEAR SCREEN.
@@ -181,12 +182,7 @@ export function GateSaveOverlay({ title, message, onCancel }: {
   title: string; message: string; onCancel: () => void;
 }) {
   return (
-    <div className="gecko-loading-overlay" role="alertdialog" aria-modal="true" aria-live="assertive"
-      aria-label={title}>
-      <div className="gecko-gate-saving">
-        <span className="gecko-spinner gecko-spinner-lg" />
-        <div className="gecko-gate-saving-title">{title}</div>
-        <div className="gecko-cell-meta" role="status">{message}</div>
+    <BusyOverlay title={title} message={message}>
         <div className="gecko-gate-saving-cancel">
           <button type="button" className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={onCancel}>
             Stop waiting
@@ -196,7 +192,6 @@ export function GateSaveOverlay({ title, message, onCancel }: {
         <div className="gecko-gate-saving-note">
           If you stop, the Save may still finish at the server. Save again is safe: it is never done or charged twice.
         </div>
-      </div>
-    </div>
+    </BusyOverlay>
   );
 }

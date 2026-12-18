@@ -54,6 +54,7 @@ import { StatementRegister } from './_components/StatementRegister';
 import { StatementSearchBox } from './_components/StatementSearchBox';
 import { candidateOf, ChargeAddModal, RegenerateModal, SendToInvoiceModal, WaiveSelectedModal } from './_components/StatementModals';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
+import { BusyOverlay } from '@/components/ui/BusyOverlay';
 import { StatementVasModal } from './_components/StatementVasModal';
 import { isStatementVas, statementVasPath, vasMoveOf, type StatementVasMenu } from '@/lib/api/statement-vas';
 
@@ -293,6 +294,13 @@ function Statement() {
    * answers with no payer of their own. Lines belonging to a second payer
    * cannot go on the same receipt, so they are left behind and said so.
    */
+  /**
+   * The ticked lines are on their way to the cash invoice. The next page takes a
+   * second or two to come up; this card fills that gap, and goes when this page
+   * does.
+   */
+  const [leaving, setLeaving] = useState<string | null>(null);
+
   const toCashBill = () => {
     const cash = selected.filter(r => r.charge.paymentTermCode === 'CASH');
     const payerOf = (r: StatementRow) => r.charge.payerCode ?? s?.customerCode ?? '';
@@ -309,6 +317,7 @@ function Statement() {
         message: `Billing ${mine.length} of ${cash.length} ticked lines — the rest belong to another payer.` });
     }
     const p = new URLSearchParams({ customerCode: payer, orderNo, charges: mine.map(r => r.charge.chargeId).join(',') });
+    setLeaving(`Taking ${mine.length} line${mine.length === 1 ? '' : 's'} to a new cash invoice. Please wait.`);
     router.push(`/billing/cash-bills?${p.toString()}`);
   };
 
@@ -347,6 +356,7 @@ function Statement() {
 
   return (
     <div className="gecko-stack gecko-stack-xl" style={{ maxWidth: 'var(--gecko-container-max)', margin: '0 auto', paddingBottom: 40 }}>
+      {leaving && <BusyOverlay title="Publishing to cash invoice…" message={leaving} />}
 
       <div className="gecko-page-actions">
         <div className="gecko-page-actions-left">

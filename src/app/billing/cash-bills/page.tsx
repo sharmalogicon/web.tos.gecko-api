@@ -46,6 +46,7 @@ import {
 import { CustomerPicker, defaultAddress, payerFrom, type PickedCustomer } from '../_components/PartyPicker';
 import { PaymentPanel } from './_components/PaymentPanel';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
+import { BusyOverlay } from '@/components/ui/BusyOverlay';
 
 export default function CustomerCashBillPage() {
   return (
@@ -86,6 +87,12 @@ function CashBill() {
   const [authored, setAuthored] = useState(false);
   const [ticked, setTicked] = useState<Set<string> | null>(null);
   const [saving, setSaving] = useState(false);
+  /**
+   * The receipt is issued and its page is loading. The card stays until that
+   * page replaces this one, so there is no gap where the clerk could press
+   * Save again or think nothing happened.
+   */
+  const [opening, setOpening] = useState<string | null>(null);
   const [problem, setProblem] = useState<ApiError | null>(null);
   const [lookupNo, setLookupNo] = useState('');
   const [lookingUp, setLookingUp] = useState(false);
@@ -202,6 +209,7 @@ function CashBill() {
         expectedTotal: totals.total,
       }, key);
       toast({ variant: 'success', title: 'Cash bill issued', message: receipt.receiptNo });
+      setOpening(receipt.receiptNo);
       router.push(`/billing/receipts/${encodeURIComponent(receipt.receiptId)}`);
     } catch (e) {
       const err = e instanceof ApiError ? e : new ApiError(0, 'The cash bill could not be saved.');
@@ -251,6 +259,13 @@ function CashBill() {
 
   return (
     <div className="gecko-stack gecko-stack-xl gecko-cashbill-page">
+      {(saving || opening) && (
+        <BusyOverlay
+          title={opening ? `Opening ${opening}…` : 'Publishing to cash invoice…'}
+          message={opening
+            ? 'The cash invoice is issued. Its page is loading.'
+            : 'Taking the payment and issuing the receipt. Please do not close this page.'} />
+      )}
 
       <div className="gecko-page-actions">
         <div className="gecko-page-actions-left">
