@@ -13,6 +13,7 @@ import {
 } from '@/lib/api/admin-users';
 import { UserDrawer } from './_components/UserDrawer';
 import { InviteUserDialog } from './_components/InviteUserDialog';
+import { NewUserDialog } from './_components/NewUserDialog';
 import { ResetPasswordDialog } from './_components/ResetPasswordDialog';
 
 /**
@@ -65,6 +66,7 @@ function Users() {
   const [open, setOpen] = useState<UserSummary | null>(null);
   const [resetting, setResetting] = useState<UserSummary | null>(null);
   const [inviting, setInviting] = useState(false);
+  const [creating, setCreating] = useState(false);
 
   const list = useServerList<UserSummary>(USERS_PATH, { status }, 'users');
   const rows = list.rows ?? [];
@@ -84,8 +86,12 @@ function Users() {
           <Link href="/config/roles" className="gecko-btn gecko-btn-outline gecko-btn-sm">
             <Icon name="shieldCheck" size={14} /> Roles &amp; rights
           </Link>
-          <button className="gecko-btn gecko-btn-primary gecko-btn-sm" onClick={() => setInviting(true)}>
-            <Icon name="plus" size={14} /> Invite user
+          <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={() => setInviting(true)}>
+            <Icon name="send" size={14} /> Invite user
+          </button>
+          {/* With a password, active at once — no e-mail (owner 2026-12-18). */}
+          <button className="gecko-btn gecko-btn-primary gecko-btn-sm" onClick={() => setCreating(true)}>
+            <Icon name="plus" size={14} /> New user
           </button>
         </div>
       </div>
@@ -212,6 +218,9 @@ function Users() {
       )}
       {inviting && (
         <InviteUserDialog roles={roles} onClose={() => setInviting(false)} onInvited={list.reload} />
+      )}
+      {creating && (
+        <NewUserDialog roles={roles} onClose={() => setCreating(false)} onCreated={list.reload} />
       )}
     </div>
   );

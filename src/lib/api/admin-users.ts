@@ -261,6 +261,37 @@ export const deleteUser = (userId: string) =>
 export const resetPassword = (userId: string, pw?: { newPassword: string; confirmPassword: string }) =>
   apiSend<GeneratedPassword>('POST', `${userPath(userId)}/password`, pw ?? {});
 
+/**
+ * A USER MADE DIRECTLY, WITH A PASSWORD — no e-mail, no invitation (owner
+ * 2026-12-18). `POST /api/users` (user.manage). The account is ACTIVE at once;
+ * the person signs in with this password and changes it later. 409 USER_EXISTS
+ * when the e-mail or user name is taken in the tenant. An API without it answers
+ * 404, and the dialog says so.
+ */
+export interface CreateUserRequest {
+  fullName: string;
+  /** Optional; sign-in accepts the e-mail or this. Upper-cased. */
+  userName: string | null;
+  email: string;
+  /** 6–18 characters, the change-password rule. */
+  password: string;
+  roleCode: string;
+  /** Required for a branch role; null for TENANT_OWNER. */
+  branchId: string | null;
+}
+export interface CreatedUser {
+  userId: string;
+  email: string;
+  userName: string | null;
+  fullName: string;
+  status: string;
+  roles: unknown[];
+}
+export const createUser = (body: CreateUserRequest, signal?: AbortSignal) =>
+  apiSend<CreatedUser>('POST', USERS_PATH, body, undefined, signal);
+export const PASSWORD_MIN = 6;
+export const PASSWORD_MAX = 18;
+
 export const inviteUser = (body: { email: string; roleId: string; fullName?: string | null; branchId?: string | null }) =>
   apiSend<Invitation>('POST', INVITATIONS_PATH, body);
 

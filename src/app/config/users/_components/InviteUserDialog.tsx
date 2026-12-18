@@ -12,14 +12,13 @@ import { inviteUser, type RoleSummary } from '@/lib/api/admin-users';
 /**
  * GECKO ADDS PEOPLE BY INVITATION.
  *
- * There is no "create user with a password" call: the account is made when the
- * person accepts, which is what keeps the e-mail proven and the password known
- * only to them. So this dialog sends an invitation and nothing else.
+ * The account is made when the person accepts, which keeps the e-mail proven
+ * and the password known only to them. So this dialog sends an invitation and
+ * nothing else.
  *
- * For booth staff with no work e-mail that is not enough on its own — the way
- * round is to invite them on any address the depot controls, then set the
- * password with Reset password once the account exists, and hand it over. The
- * note at the foot says so, because it is not guessable from the form.
+ * Booth staff with no work e-mail are made with "New user" instead (owner
+ * 2026-12-18): a password set by the administrator, active at once. The note at
+ * the foot points there.
  */
 export function InviteUserDialog({ roles, onClose, onInvited }: {
   roles: RoleSummary[];
@@ -101,8 +100,8 @@ export function InviteUserDialog({ roles, onClose, onInvited }: {
         </Field>
 
         <div className="gecko-cell-meta">
-          No work e-mail? Invite them on an address the depot controls, then use <strong>Reset password</strong>
-          {' '}on the account and hand the password over.
+          No work e-mail, or they need to start now? Close this and use <strong>New user</strong>: you set the
+          {' '}password and they can sign in at once.
         </div>
       </div>
     </Modal>
