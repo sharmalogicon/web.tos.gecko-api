@@ -1,5 +1,5 @@
 "use client";
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import Link from 'next/link';
 import { Icon } from '@/components/ui/Icon';
 import { useToast } from '@/components/ui/Toast';
@@ -41,6 +41,18 @@ export function SavedTripPanel({ result }: { result: TripSaveResult }) {
   const [parts, setParts] = useState<Receipt[] | null>(null);
   /** Which document is being fetched — the pressed button spins, not all of them. */
   const [printing, setPrinting] = useState<string | null>(null);
+  /**
+   * The same, read synchronously: two clicks in one frame both see `printing`
+   * as null, and each would open the PDF. The ref is set before the first await.
+   */
+  const printingNow = useRef(false);
+  const begin = (key: string) => {
+    if (printingNow.current) return false;
+    printingNow.current = true;
+    setPrinting(key);
+    return true;
+  };
+  const end = () => { printingNow.current = false; setPrinting(null); };
 
   /**
    * EVERY PAPER ON THIS PANEL IS BEHIND AN AUTHORISED ENDPOINT.
@@ -51,7 +63,7 @@ export function SavedTripPanel({ result }: { result: TripSaveResult }) {
    * fetched with the token now and opened for printing.
    */
   const print = async (key: string, url: string, name: string, what: string) => {
-    setPrinting(key);
+    if (!begin(key)) return;
     try {
       await openPdf(url, name);
     } catch (e) {
@@ -66,7 +78,7 @@ export function SavedTripPanel({ result }: { result: TripSaveResult }) {
             : err?.title ?? 'Could not reach the Gecko API.',
       });
     } finally {
-      setPrinting(null);
+      end();
     }
   };
   /**
@@ -80,23 +92,23 @@ export function SavedTripPanel({ result }: { result: TripSaveResult }) {
 
   /** One part on its own — what a clerk presses when a tab was blocked. */
   const printOne = async (part: { receiptId: string; receiptNo: string }) => {
-    setPrinting(part.receiptId);
+    if (!begin(part.receiptId)) return;
     try {
       const say = printedPartsToast(await printReceiptParts([part], 'receipt'), 'receipt');
       if (say) toast(say);
     } finally {
-      setPrinting(null);
+      end();
     }
   };
 
   const printParts = async (kind: 'receipt' | 'coupon') => {
     if (partList.length === 0) return;
-    setPrinting(kind);
+    if (!begin(kind)) return;
     try {
       const say = printedPartsToast(await printReceiptParts(partList, kind), kind);
       if (say) toast(say);
     } finally {
-      setPrinting(null);
+      end();
     }
   };
 

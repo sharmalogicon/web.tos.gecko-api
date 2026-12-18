@@ -19,7 +19,7 @@ import type { MoveDraft, QuoteLineLike, StayFacts } from './visit-moves';
  */
 export function GatePaymentPanel({
   moves, visitNo, modeLabel, cashTotal, cashTax, withholdingTax, nett,
-  wht, onWht, payerName, onPayerName, saving, canSave, saved, onSave, blockedReason,
+  wht, onWht, payerName, onPayerName, saving, pricing = false, panelRef, canSave, saved, onSave, blockedReason,
 }: {
   moves: MoveDraft[];
   visitNo: string | null;
@@ -33,6 +33,13 @@ export function GatePaymentPanel({
   payerName: string;
   onPayerName: (v: string) => void;
   saving: boolean;
+  /**
+   * A row's quote has not answered for it as it stands. The money shown is not
+   * the money yet, so the Save waits (KORAKIT 2026-12-18).
+   */
+  pricing?: boolean;
+  /** Where a PAYMENT_REQUIRED refusal scrolls and focuses. */
+  panelRef?: React.Ref<HTMLElement>;
   canSave: boolean;
   /**
    * Why the Save is unavailable, in the clerk's words, or null.
@@ -99,7 +106,8 @@ export function GatePaymentPanel({
   const mayWithhold = cashTotal > 1000;
 
   return (
-    <aside className="gecko-card gecko-card-padded gecko-stack gecko-visit-rail">
+    <aside ref={panelRef} tabIndex={-1} aria-busy={pricing || undefined}
+      className="gecko-card gecko-card-padded gecko-stack gecko-visit-rail">
       <div className="gecko-row gecko-row-between gecko-row-start">
         <div>
           <div className="gecko-card-title">This truck</div>
@@ -278,19 +286,26 @@ export function GatePaymentPanel({
       {/* A box whose price could not be read must not be saved: the Save
           carries expectedTotal, and sending one taken from a failed quote is
           how a truck leaves having paid the wrong amount. */}
-      {!saved && blockedReason && (
+      {!saved && !pricing && blockedReason && (
         <div className="gecko-eirin-finding gecko-eirin-finding-block">
           <Icon name="alertCircle" size={13} /> {blockedReason}
         </div>
       )}
       {!saved && (
         <button className="gecko-btn gecko-btn-primary"
-          disabled={!canSave || saving || failed.length > 0}
-          title={blockedReason
-            ?? (failed.length > 0 ? 'Re-check the box that could not be priced, or remove it' : undefined)}
+          disabled={!canSave || saving || pricing || failed.length > 0}
+          title={pricing
+            ? 'Waiting for the charges — Save opens when every box is priced'
+            : blockedReason
+              ?? (failed.length > 0 ? 'Re-check the box that could not be priced, or remove it' : undefined)}
           onClick={onSave}>
-          {saving ? <span className="gecko-spinner gecko-spinner-sm gecko-spinner-white" /> : <Icon name="check" size={14} />}
+          {saving || pricing
+            ? <span className="gecko-spinner gecko-spinner-sm gecko-spinner-white" />
+            : <Icon name="check" size={14} />}
           {saving ? 'Saving…'
+            // The amount appears only once every box is priced: before that it is
+            // a number the quote has not answered yet.
+            : pricing ? 'Pricing…'
             : cashTotal > 0 ? `Save and take ${money(wht ? nett : cashTotal, currency)}`
             : later.length > 0 ? 'Save — nothing to collect'
             // Nothing to take because it was taken already. The Save sends no

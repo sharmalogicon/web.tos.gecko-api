@@ -29,8 +29,8 @@ import {
 import { instantFromLocalInput, localInputValue } from '@/lib/format';
 import {
   DEFAULT_CONDITION, MODE_LABELS, backDateIssue, beforeLastMoveIssue, blankMove, boxLooksRight,
-  canSaveAgain, chargeNote, derivedMode, moveToTripRow,
-  normaliseBox, vasToCharge,
+  canSaveAgain, chargeNote, derivedMode, isPriced, moveToTripRow,
+  normaliseBox, priceSigOf, truckPriceSig, vasToCharge,
   type MoveDraft, type QuoteLineLike, type SettledLike, type TruckDetails,
 } from './_components/visit-moves';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
@@ -91,6 +91,18 @@ interface WindowQuote {
  */
 const MONEY_NOTES = ['CUSTOMER_ON_CREDIT', 'CREDIT_LIMIT_REACHED'];
 
+/**
+ * A row the quote can answer for: a booked place, or a walk-in with an order
+ * type from its two answers, a customer, a box type and a well-formed number.
+ * Anything less is not sent to the quote: it would only come back as a red
+ * "could not price" on a row the clerk is still keying.
+ */
+function canQuote(m: MoveDraft, walkInTypes: Parameters<typeof walkInOrderTypeFor>[0]): boolean {
+  if (m.bookingContainerId) return !!m.orderNo;
+  return m.isWalkIn && !!walkInOrderTypeFor(walkInTypes, m.trip, m.fullEmpty)
+    && !!m.customerCode.trim() && !!m.equipmentTypeCode.trim() && boxLooksRight(m.containerNo);
+}
+
 export default function GateInPage() {
   const { can } = useSession();
   const { branch } = useFacility();
@@ -126,6 +138,8 @@ export default function GateInPage() {
   const [typeAsk, setTypeAsk] = useState<TripRefusalRow[] | null>(null);
   /** The Save in flight: its overlay text, its one automatic resend, and the clerk's way to stop waiting. */
   const { active: saving, message: savingMessage, run: runSave, cancel: cancelSave, isBusy: saveBusy } = useGateSave();
+  /** The payment panel: where a PAYMENT_REQUIRED refusal takes the clerk. */
+  const paymentRef = React.useRef<HTMLElement>(null);
 
   const [payerName, setPayerName] = useState('');
 
@@ -160,6 +174,23 @@ export default function GateInPage() {
   // Withholding is 3% of the amount before VAT; the customer pays the rest.
   const whtAmount = wht ? Math.round((cashTotal - cashTax) * 3) / 100 : 0;
   const nett = Math.round((cashTotal - whtAmount) * 100) / 100;
+
+  /**
+   * THE SAVE WAITS FOR THE PRICES (KORAKIT 2026-12-18, FBIU0042093).
+   *
+   * A row starts at ฿0 and gets its price when its quote answers. A Save sent
+   * in between carried `payment: null` and gated a box with ฿450 owing. So
+   * `cashTotal` is trusted only when every row's last quote answered for the row
+   * exactly as it stands (`isPriced`), and no quote is still on its way.
+   */
+  const truckSig = truckPriceSig(moves, truck.haulierCode, truckCategoryCode);
+  /** A row the quote can answer for: a booked place, or a walk-in with enough to quote. */
+  const priceable = (m: MoveDraft) => canQuote(m, walkInTypes);
+  const allPriced = pending.every(m => !m.pricing && isPriced(m, truckSig));
+  /** The button says "Pricing…": a quote is out, or one is about to be asked. */
+  const awaitingPrice = pending.some(m => m.pricing || (priceable(m) && !isPriced(m, truckSig)));
+  /** A row that cannot be quoted yet: no booking picked, or a walk-in still missing a box or type. */
+  const cannotPrice = pending.some(m => !m.pricing && !priceable(m) && !isPriced(m, truckSig));
 
   const overLimit = overTruckLimit(moves.filter(m => m.trip === 'DROP_OFF_CONT').map(m => m.size))
     || overTruckLimit(moves.filter(m => m.trip === 'PICK_UP_CONT').map(m => m.size));
@@ -247,11 +278,15 @@ export default function GateInPage() {
     const menus: Record<string, VasOption[]> = {};
     if (!branchId) return menus;
 
+    // What this quote is FOR, stamped on each row when it answers.
+    const sigNow = truckPriceSig(start, truck.haulierCode, truckCategoryCode);
     const quote = async (rows: MoveDraft[]) => {
     const booked = rows.filter(m => m.bookingContainerId && m.orderNo);
     // No booking: a walk-in. Preview is right for it — it has no next step
     // to read, and the order type its two answers name is the first step.
-    const walkIns = rows.filter(m => !m.bookingContainerId);
+    const walkIns = rows.filter(m => !m.bookingContainerId && canQuote(m, walkInTypes));
+    for (const m of [...booked, ...walkIns]) patchMove(m.key, { pricing: true });
+    const answered = (m: MoveDraft) => ({ pricing: false, pricedSig: priceSigOf(m, sigNow) });
 
     const byOrder = new Map<string, MoveDraft[]>();
     for (const m of booked) byOrder.set(m.orderNo, [...(byOrder.get(m.orderNo) ?? []), m]);
@@ -298,6 +333,7 @@ export default function GateInPage() {
               quoteTax: 0,
               // What the server says the next step is — the move being priced.
               movementCode: box?.nextMovementCode || m.movementCode,
+              ...answered(m),
             });
           }
           // VAT and the gate charge are answered once per booking, so the
@@ -310,6 +346,7 @@ export default function GateInPage() {
               due: [], billedLater: [], noPrice: [], settled: [], moneyNotes: [], pricedZero: [],
               inAt: null, stayDays: null, quoteTotal: 0, quoteTax: 0,
               quoteError: err.title || err.message,
+              ...answered(m),
             });
           }
         }
@@ -347,6 +384,7 @@ export default function GateInPage() {
             quoteError: null,
             quoteTotal: q.total ?? 0,
             quoteTax: q.tax ?? 0,
+            ...answered(m),
           });
         } catch (e) {
           const err = e instanceof ApiError ? e : new ApiError(0, 'The Gecko API did not answer.');
@@ -354,6 +392,7 @@ export default function GateInPage() {
             due: [], billedLater: [], noPrice: [], settled: [], pricedZero: [],
             inAt: null, stayDays: null, quoteTotal: 0, quoteTax: 0,
             quoteError: err.title || err.message,
+            ...answered(m),
           });
         }
       }),
@@ -393,24 +432,24 @@ export default function GateInPage() {
    */
   const movesRef = React.useRef(moves);
   React.useEffect(() => { movesRef.current = moves; }, [moves]);
-  const lastQuoted = React.useRef<Record<string, string>>({});
-  const quotableSig = moves
-    .filter(m => m.isWalkIn && !m.bookingContainerId && !m.result && !m.saving
-      && !!walkInOrderTypeFor(walkInTypes, m.trip, m.fullEmpty)
-      && m.customerCode.trim() && m.equipmentTypeCode.trim() && boxLooksRight(m.containerNo))
-    .map(m => `${m.key}=${m.trip}|${m.fullEmpty}|${m.customerCode}|${m.equipmentTypeCode}|${normaliseBox(m.containerNo)}|${m.lineCode}`)
+  /**
+   * ANY ROW WHOSE PRICE IS OUT OF DATE IS PRICED AGAIN, by itself.
+   *
+   * It covers the walk-in that just became quotable, and every edit that moves
+   * a price without a quote of its own: customer, Empty / Full, box, type, the
+   * haulier or truck category, a row added or removed. A quote that fails is
+   * stamped too (with `quoteError`), so a failing row is not asked again and
+   * again. Rows being Recorded are left to Record, which prices them itself.
+   */
+  const needsPrice = pending
+    .filter(m => !m.saving && !m.pricing && priceable(m) && !isPriced(m, truckSig))
+    .map(m => priceSigOf(m, truckSig))
     .join(';');
   React.useEffect(() => {
-    const due = quotableSig.split(';').filter(Boolean)
-      .map(s => { const i = s.indexOf('='); return { key: s.slice(0, i), sig: s.slice(i + 1) }; })
-      .filter(q => lastQuoted.current[q.key] !== q.sig);
-    if (due.length === 0) return;
-    const t = setTimeout(() => {
-      for (const q of due) lastQuoted.current[q.key] = q.sig;
-      void priceTruck(movesRef.current);
-    }, 400);
+    if (!needsPrice) return;
+    const t = setTimeout(() => void priceTruck(movesRef.current), 400);
     return () => clearTimeout(t);
-  }, [quotableSig, priceTruck]);
+  }, [needsPrice, priceTruck]);
 
   /** The clerk picked a place off a booking. One choice fills the row. */
   const pickBooking = useCallback(async (key: string, box: BookableBox) => {
@@ -600,6 +639,9 @@ export default function GateInPage() {
    */
   const save = useCallback(async (acceptTypeChange = false) => {
     if (!branchId || saving || saveBusy()) return;
+    // Never build the body off a price that has not answered: the button says
+    // "Pricing…", and this stops a double click or Enter getting round it.
+    if (!allPriced) return;
     const rows = moves.filter(m => !m.result);
     if (rows.length === 0) return;
     setSaveError(null);
@@ -704,6 +746,16 @@ export default function GateInPage() {
       }
 
       setSaveError(problem);
+      /**
+       * PAYMENT_REQUIRED, the safety net (API 2026-12-18): cash is due and the
+       * Save carried less. Nothing was saved, so the key and the draft are kept.
+       * Price the truck again now, and take the clerk to the money.
+       */
+      if (code === 'PAYMENT_REQUIRED') {
+        void priceTruck(movesRef.current);
+        paymentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        paymentRef.current?.focus({ preventScroll: true });
+      }
       // The box is billed as another size on its last receipt / invoice
       // (INVOICED_AT_OTHER_SIZE): nothing was charged. The refusal names the box,
       // so it goes on that row, with a link to the document to void.
@@ -744,7 +796,7 @@ export default function GateInPage() {
         return { ...m, findings: got?.findings ?? m.findings, error: problem };
       }));
     }
-  }, [branchId, cashTotal, draftId, idempotencyKey, learnHold, moves, nett, patchMove, payerName, runSave, saveBusy, saving, toast, truck, wht]);
+  }, [allPriced, branchId, cashTotal, draftId, idempotencyKey, learnHold, moves, nett, patchMove, payerName, priceTruck, runSave, saveBusy, saving, toast, truck, wht]);
 
   const startAnother = () => {
     setMoves([]); setVisit(null); setResult(null); setOpenKey(null);
@@ -796,13 +848,14 @@ export default function GateInPage() {
       return 'A walk-in drop-off has no shipping line.';
     if (walkIns.some(m => !walkInOrderTypeFor(walkInTypes, m.trip, m.fullEmpty)))
       return 'A walk-in row has no order type for the answers given.';
+    if (cannotPrice) return 'A box has no price yet: pick its booking, or key its box number and type.';
     return null;
-  }, [truckReady, pending, overLimit, walkInByOrderType, walkInTypes, truck.transactionAt]);
+  }, [truckReady, pending, overLimit, walkInByOrderType, walkInTypes, truck.transactionAt, cannotPrice]);
 
   const readyToSave = useMemo(
-    () => truckReady && pending.length > 0 && !overLimit && !blockedReason
+    () => truckReady && pending.length > 0 && !overLimit && !blockedReason && allPriced
       && pending.every(m => m.reserved || !m.bookingContainerId),
-    [truckReady, pending, overLimit, blockedReason]);
+    [truckReady, pending, overLimit, blockedReason, allPriced]);
 
   if (!branchId) {
     return <div className="gecko-card gecko-card-padded gecko-dash-placeholder">
@@ -973,6 +1026,8 @@ export default function GateInPage() {
           payerName={payerName}
           onPayerName={setPayerName}
           saving={saving}
+          pricing={!result && awaitingPrice}
+          panelRef={paymentRef}
           canSave={readyToSave && !result}
           blockedReason={result ? null : blockedReason}
           saved={!!result}

@@ -240,6 +240,20 @@ export interface MoveDraft {
   quoteError: string | null;
   quoteTotal: number;
   quoteTax: number;
+  /** A quote for this row is on its way. */
+  pricing: boolean;
+  /**
+   * WHAT THE LAST QUOTE WAS FOR: the row's price inputs (and the truck's) at the
+   * moment it was asked, stamped when it answered — well or with `quoteError`.
+   *
+   * The row is priced only while its inputs still match (`isPriced`). So an
+   * edit that changes the price (customer, order type, Empty / Full, box, type,
+   * VAS, haulier, truck category, a row added or removed) leaves the row
+   * unpriced by itself, until the next quote answers. Nothing has to remember
+   * to clear a flag. KORAKIT 2026-12-18: a Save sent before the quote landed
+   * carried no payment and gated a box with ฿450 owing.
+   */
+  pricedSig: string | null;
 
   /**
    * Set by Record: the place the server HELD, which may not be the one picked.
@@ -506,6 +520,8 @@ export function blankMove(trip: TripType, defaults: {
     quoteNote: null,
     quoteError: null,
     quoteTotal: 0,
+    pricing: false,
+    pricedSig: null,
     quoteTax: 0,
     reserved: false,
     boxReservationId: null,
@@ -530,6 +546,27 @@ export function blankMove(trip: TripType, defaults: {
  */
 export const CONTAINER_PATTERN = /^[A-Z0-9]{4,11}$/;
 export const normaliseBox = (value: string) => value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+/**
+ * The truck's part of every row's price: who hauls it, what kind of truck, and
+ * which rows ride on it (the gate charge is the truck's, counted once).
+ */
+export function truckPriceSig(rows: Pick<MoveDraft, 'key' | 'result'>[], haulierCode: string, truckCategoryCode: string): string {
+  const keys = rows.filter(m => !m.result).map(m => m.key).sort().join(',');
+  return `${haulierCode}|${truckCategoryCode}|${keys}`;
+}
+
+/** Everything the quote reads off this row, and the truck's part. Equal signatures, equal price. */
+export function priceSigOf(m: MoveDraft, truckSig: string): string {
+  return [
+    m.key, m.isWalkIn ? 'W' : 'B', m.bookingContainerId, m.orderNo, m.orderTypeCode, m.trip, m.fullEmpty ?? '',
+    m.customerCode, m.agentCode, m.lineCode, m.equipmentTypeCode, normaliseBox(m.containerNo),
+    [...m.vasTicked].sort().join('+'), truckSig,
+  ].join('|');
+}
+
+/** The last quote answered for the row exactly as it stands now. */
+export const isPriced = (m: MoveDraft, truckSig: string): boolean => m.pricedSig === priceSigOf(m, truckSig);
 export const boxLooksRight = (value: string) => CONTAINER_PATTERN.test(normaliseBox(value));
 
 /**
