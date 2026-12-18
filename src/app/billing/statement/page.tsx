@@ -356,7 +356,8 @@ function Statement() {
 
   return (
     <div className="gecko-stack gecko-stack-xl" style={{ maxWidth: 'var(--gecko-container-max)', margin: '0 auto', paddingBottom: 40 }}>
-      {leaving && <BusyOverlay title="Publishing to cash invoice…" message={leaving} />}
+      {/* Closing it keeps the clerk here, ticks intact, to press Send to again. */}
+      {leaving && <BusyOverlay title="Publishing to cash invoice…" message={leaving} onClose={() => setLeaving(null)} />}
 
       <div className="gecko-page-actions">
         <div className="gecko-page-actions-left">

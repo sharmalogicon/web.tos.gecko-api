@@ -22,7 +22,7 @@
  * `?customerCode=&orderNo=&charges=` — that customer, those lines ticked.
  */
 
-import React, { Suspense, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Icon } from '@/components/ui/Icon';
@@ -93,6 +93,10 @@ function CashBill() {
    * Save again or think nothing happened.
    */
   const [opening, setOpening] = useState<string | null>(null);
+  /** The issued receipt, kept on screen when the clerk stops waiting for its page. */
+  const [issued, setIssued] = useState<{ receiptId: string; receiptNo: string } | null>(null);
+  /** Stops the Save's request when the clerk stops waiting. */
+  const saveAbort = useRef<AbortController | null>(null);
   const [problem, setProblem] = useState<ApiError | null>(null);
   const [lookupNo, setLookupNo] = useState('');
   const [lookingUp, setLookingUp] = useState(false);
@@ -191,6 +195,9 @@ function CashBill() {
     if (!ready || !payer) return;
     setSaving(true);
     setProblem(null);
+    setIssued(null);
+    const ac = new AbortController();
+    saveAbort.current = ac;
     try {
       const receipt = await createCashBill({
         branchId,
@@ -207,11 +214,20 @@ function CashBill() {
         // What the clerk was looking at. If the lines have moved since, the API
         // refuses rather than billing a different number than the one agreed.
         expectedTotal: totals.total,
-      }, key);
+      }, key, ac.signal);
       toast({ variant: 'success', title: 'Cash bill issued', message: receipt.receiptNo });
       setOpening(receipt.receiptNo);
+      setIssued({ receiptId: receipt.receiptId, receiptNo: receipt.receiptNo });
       router.push(`/billing/receipts/${encodeURIComponent(receipt.receiptId)}`);
     } catch (e) {
+      if (ac.signal.aborted) {
+        // The clerk stopped waiting. The key is kept, so pressing Save again
+        // repeats this same Save: an issued receipt comes back, never a second one.
+        const detail = 'The cash invoice may already have been issued. Press Save and print again: '
+          + 'it repeats the same Save, so the payment is never taken twice.';
+        setProblem(new ApiError(0, detail, {}, 'SAVE_CANCELLED', 'Stopped waiting for the cash invoice', detail));
+        return;
+      }
       const err = e instanceof ApiError ? e : new ApiError(0, 'The cash bill could not be saved.');
       setProblem(err);
       // 409 means the lines are not what this screen showed — somebody else
@@ -264,7 +280,21 @@ function CashBill() {
           title={opening ? `Opening ${opening}…` : 'Publishing to cash invoice…'}
           message={opening
             ? 'The cash invoice is issued. Its page is loading.'
-            : 'Taking the payment and issuing the receipt. Please do not close this page.'} />
+            : 'Taking the payment and issuing the receipt. Please do not close this page.'}
+          onClose={() => {
+            // Issued already: stop waiting for its page; the banner below opens it.
+            // Not yet answered: stop the request; Save again replays it safely.
+            if (opening) { setOpening(null); reset(); } else saveAbort.current?.abort();
+          }} />
+      )}
+      {issued && !opening && (
+        <div className="gecko-alert gecko-alert-success" role="status">
+          <Icon name="checkCircle" size={16} />
+          <span>
+            Cash invoice <strong className="gecko-mono">{issued.receiptNo}</strong> is issued.{' '}
+            <Link className="gecko-link" href={`/billing/receipts/${encodeURIComponent(issued.receiptId)}`}>Open it</Link>
+          </span>
+        </div>
       )}
 
       <div className="gecko-page-actions">

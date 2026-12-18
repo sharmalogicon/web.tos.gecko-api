@@ -13652,3 +13652,7 @@ th.gecko-cell-tight {
   color: var(--gecko-text-secondary);
   max-width: 340px;
 }
+
+/* Busy card: the × that always gives the clerk a way out of a stuck wait. */
+.gecko-busy-card { position: relative; }
+.gecko-busy-close { position: absolute; top: 6px; right: 6px; }

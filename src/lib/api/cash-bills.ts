@@ -113,8 +113,8 @@ export interface CreateCashBillRequest {
 }
 
 /** The Idempotency-Key is what makes a double-click safe — see newIdempotencyKey. */
-export const createCashBill = (body: CreateCashBillRequest, idempotencyKey: string) =>
-  apiSend<Receipt>('POST', CASH_BILLS_PATH, body, idempotencyKey);
+export const createCashBill = (body: CreateCashBillRequest, idempotencyKey: string, signal?: AbortSignal) =>
+  apiSend<Receipt>('POST', CASH_BILLS_PATH, body, idempotencyKey, signal);
 
 export const receiptByNo = (receiptNo: string) =>
   apiGet<Receipt>(`${CASH_BILLS_PATH}/receipts/by-no/${encodeURIComponent(receiptNo)}`);
