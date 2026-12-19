@@ -10,6 +10,7 @@ import { useFacility } from '@/lib/api/facility';
 import { GATE_API, dayRange } from '@/lib/api/gate-eir';
 import type { CancelTruckInResult, VisitPickup } from '@/lib/api/gate-trips';
 import { TOS_PERMISSIONS, formatContainerNo, formatDateTime } from '@/lib/api/tos';
+import { useApi, type Paged } from '@/lib/api/use-api';
 import { useServerList } from '@/lib/api/use-server-list';
 import { WINDOW_PERMISSIONS } from '@/lib/api/window';
 import { useSession } from '@/lib/auth/session';
@@ -17,7 +18,7 @@ import { BookingLink } from './_components/BookingLink';
 import { CancelTruckInModal } from './_components/CancelTruckInModal';
 import { TruckInActions, type TruckInRights } from './_components/TruckInActions';
 import {
-  STATUS_BADGE, STATUS_LABEL, formatWait, inAt, paymentOf, pickupsOf, truckInStatus, waitingMinutes, waitingTone,
+  STATUS_BADGE, STATUS_LABEL, formatWait, gateOutPath, inAt, paymentOf, pickupsOf, truckInStatus, waitingMinutes, waitingTone,
   type TruckInTab, type TruckInVisit,
 } from './_components/truck-in';
 
@@ -45,21 +46,30 @@ export default function TruckInRegisterPage() {
     branchId, pickup: tab, from: range.from, to: range.to,
   }, 'trucks', !!branchId);
   const { reload } = list;
+  // The tab's own count: every waiting truck, whatever is searched and whichever tab is open.
+  const waitingCount = useApi<Paged<TruckInVisit>>(branchId
+    ? `${GATE_API}/visits?${new URLSearchParams({ branchId, pickup: 'WAITING', page: '1', pageSize: '1' })}` : null);
+  const { reload: reloadCount } = waitingCount;
 
   const rights: TruckInRights = {
     mayPrintReceipts: !!branchId && canAt(WINDOW_PERMISSIONS.collect, branchId),
     mayDelete: !!branchId && canAt(TOS_PERMISSIONS.gateOverride, branchId),
   };
 
+  /** The right the Gate Out page itself asks for, at this depot. */
+  const mayGateOut = !!branchId && canAt(TOS_PERMISSIONS.gateCreate, branchId);
+
   // The waiting clock, and the waiting list itself, move on their own.
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const t = window.setInterval(() => {
       setNow(Date.now());
-      if (tab === 'WAITING' && document.visibilityState === 'visible') reload();
+      if (document.visibilityState !== 'visible') return;
+      reloadCount();
+      if (tab === 'WAITING') reload();
     }, REFRESH_MS);
     return () => window.clearInterval(t);
-  }, [tab, reload]);
+  }, [tab, reload, reloadCount]);
 
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -80,6 +90,7 @@ export default function TruckInRegisterPage() {
     if (r.cancelledOrderNos.length) parts.push(`walk-in order ${r.cancelledOrderNos.join(', ')} cancelled`);
     toast.toast({ variant: 'success', title: parts.join(' · '), message: r.visitNo });
     reload();
+    reloadCount();
   };
 
   return (
@@ -98,7 +109,7 @@ export default function TruckInRegisterPage() {
         <div className="gecko-toolbar">
           <Link href="/gate/eir-out" className="gecko-btn gecko-btn-outline gecko-btn-sm">Gate Out</Link>
           <button type="button" className="gecko-btn gecko-btn-outline gecko-btn-sm"
-            onClick={() => { setNow(Date.now()); reload(); }}>
+            onClick={() => { setNow(Date.now()); reload(); reloadCount(); }}>
             <Icon name="refresh" size={14} /> Refresh
           </button>
         </div>
@@ -108,7 +119,7 @@ export default function TruckInRegisterPage() {
         {(['WAITING', 'ANY'] as const).map(t => (
           <button key={t} type="button" role="tab" aria-selected={tab === t}
             className={`gecko-tab${tab === t ? ' gecko-tab-active' : ''}`} onClick={() => setTab(t)}>
-            {t === 'WAITING' ? 'Waiting' : 'All pick-ups'}
+            {t === 'ANY' ? 'All pick-ups' : waitingCount.data ? `Waiting (${waitingCount.data.totalCount})` : 'Waiting'}
           </button>
         ))}
       </div>
@@ -163,16 +174,21 @@ export default function TruckInRegisterPage() {
                 const status = truckInStatus(v);
                 const ps = pickupsOf(v);
                 const wait = waitingMinutes(v, now);
+                const toGateOut = mayGateOut && status === 'WAITING' ? gateOutPath(v.truckVisitId) : null;
                 const why = ps.map(p => p.cancelReason).filter(Boolean).join(' · ');
                 return (
                   <tr key={v.truckVisitId}>
                     <td>
-                      <span className="gecko-text-mono gecko-truckin-plate">{v.truckPlate}</span>
+                      {toGateOut
+                        ? <Link href={toGateOut} className="gecko-link gecko-text-mono gecko-truckin-plate">{v.truckPlate}</Link>
+                        : <span className="gecko-text-mono gecko-truckin-plate">{v.truckPlate}</span>}
                       {v.trailerPlate && <div className="gecko-cell-meta gecko-text-mono">{v.trailerPlate}</div>}
                     </td>
                     <td>
-                      <button type="button" className="gecko-link gecko-link-button gecko-text-mono"
-                        onClick={() => setOpenId(v.truckVisitId)}>{v.visitNo}</button>
+                      {toGateOut
+                        ? <Link href={toGateOut} className="gecko-link gecko-text-mono">{v.visitNo}</Link>
+                        : <button type="button" className="gecko-link gecko-link-button gecko-text-mono"
+                            onClick={() => setOpenId(v.truckVisitId)}>{v.visitNo}</button>}
                     </td>
                     <td>
                       <div>{v.haulierName || v.haulierCode || '—'}</div>
@@ -209,6 +225,7 @@ export default function TruckInRegisterPage() {
                       </span>
                     </td>
                     <td className="gecko-truckin-actions">
+                      {toGateOut && <Link href={toGateOut} className="gecko-btn gecko-btn-primary gecko-btn-sm">Gate Out</Link>}
                       <div className="gecko-dropdown">
                         <button type="button" className="gecko-btn gecko-btn-ghost gecko-btn-sm gecko-btn-icon"
                           aria-label={`Actions for ${v.truckPlate}`} aria-haspopup="menu" aria-expanded={menuFor === v.truckVisitId}
@@ -219,6 +236,7 @@ export default function TruckInRegisterPage() {
                           <div className="gecko-dropdown-backdrop" onClick={() => setMenuFor(null)} />
                           <div className="gecko-dropdown-menu gecko-dropdown-menu-right gecko-truckin-menu" role="menu">
                             <TruckInActions visit={v} rights={rights} waiting={status === 'WAITING'} layout="menu"
+                              onView={() => setOpenId(v.truckVisitId)}
                               onDelete={() => setDeleting(v)} onDone={() => setMenuFor(null)} />
                           </div>
                         </>}
@@ -234,7 +252,7 @@ export default function TruckInRegisterPage() {
       )}
 
       {open && (
-        <TruckInDrawer visit={open} rights={rights} now={now}
+        <TruckInDrawer visit={open} rights={rights} mayGateOut={mayGateOut} now={now}
           onClose={() => setOpenId(null)} onDelete={() => setDeleting(open)} />
       )}
       {deleting && (
@@ -261,8 +279,8 @@ function Payment({ pickup, linkReceipts }: { pickup: VisitPickup; linkReceipts: 
 }
 
 /** A truck's detail: who, what it came for, and the same actions as its row menu. */
-function TruckInDrawer({ visit, rights, now, onClose, onDelete }: {
-  visit: TruckInVisit; rights: TruckInRights; now: number; onClose: () => void; onDelete: () => void;
+function TruckInDrawer({ visit, rights, mayGateOut, now, onClose, onDelete }: {
+  visit: TruckInVisit; rights: TruckInRights; mayGateOut: boolean; now: number; onClose: () => void; onDelete: () => void;
 }) {
   const status = truckInStatus(visit);
   const wait = waitingMinutes(visit, now);
@@ -313,6 +331,9 @@ function TruckInDrawer({ visit, rights, now, onClose, onDelete }: {
           </section>
         </div>
         <div className="gecko-drawer-footer">
+          {mayGateOut && status === 'WAITING' && (
+            <Link href={gateOutPath(visit.truckVisitId)} className="gecko-btn gecko-btn-primary gecko-btn-sm">Gate Out</Link>
+          )}
           <TruckInActions visit={visit} rights={rights} waiting={status === 'WAITING'} layout="buttons" onDelete={onDelete} />
         </div>
       </aside>

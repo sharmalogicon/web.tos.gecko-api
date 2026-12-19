@@ -10369,6 +10369,35 @@ th.gecko-cell-tight {
   white-space: nowrap;
 }
 
+/* The waiting trucks: wide enough for a whole visit no., the count fixed above
+   about ten rows, and a scroll bar that always shows there are more. */
+.gecko-truck-drop {
+  right: auto;
+  width: min(820px, calc(100vw - 320px));
+  max-height: none;
+  overflow: hidden;
+}
+.gecko-truck-drop-head {
+  padding: 6px 10px 8px;
+  border-bottom: 1px solid var(--gecko-border);
+  font-size: var(--gecko-text-sm);
+  font-weight: 600;
+}
+.gecko-truck-drop-list { max-height: 340px; overflow-y: scroll; }
+.gecko-truck-drop-list::-webkit-scrollbar { width: 10px; }
+.gecko-truck-drop-list::-webkit-scrollbar-track { background: var(--gecko-bg-subtle); }
+.gecko-truck-drop-list::-webkit-scrollbar-thumb { background: var(--gecko-border-strong); border-radius: 999px; }
+.gecko-truck-row-active { background: var(--gecko-surface-hover); box-shadow: inset 2px 0 0 var(--gecko-primary-600); }
+.gecko-truck-row-visit { flex: 0 0 auto; white-space: nowrap; }
+.gecko-truck-row-wait { flex: 0 0 auto; min-width: 84px; text-align: right; white-space: nowrap; }
+@media (max-width: 1080px) {
+  .gecko-truck-drop { width: 100%; min-width: 0; }
+  .gecko-truck-drop .gecko-booking-row { flex-wrap: wrap; row-gap: 2px; }
+}
+
+/* Under the gate time: the truck came in long ago and may have left already. */
+.gecko-gateout-longstay { margin-top: 6px; }
+
 /* ── §45  Gate In refusals, at the top ──────────────────────────────────────
    They sat under the form, so a clerk with four boxes keyed found out why the
    Save failed only by scrolling past all of them. Beside the heading instead,
@@ -13519,10 +13548,11 @@ th.gecko-cell-tight {
 .gecko-truckin-table-card { padding: 0; overflow: auto; }
 .gecko-truckin-table td { vertical-align: top; }
 .gecko-truckin-nowrap { white-space: nowrap; }
-.gecko-truckin-plate { font-weight: 600; }
+.gecko-truckin-plate { font-weight: 600; white-space: nowrap; }
 /* One line per pick-up, so the container, booking and payment of a box sit level across the row. */
 .gecko-truckin-line { min-height: 20px; line-height: 20px; white-space: nowrap; }
-.gecko-truckin-actions { width: 1%; text-align: right; }
+.gecko-truckin-actions { width: 1%; text-align: right; white-space: nowrap; }
+.gecko-truckin-actions > .gecko-btn { margin-right: 6px; }
 .gecko-truckin-menu { min-width: 230px; }
 .gecko-truckin-chip {
   padding: 1px 8px;

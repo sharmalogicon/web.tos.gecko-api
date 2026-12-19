@@ -19,11 +19,13 @@ export interface TruckInRights {
  * The reprints and Delete for one truck, as menu items (the row's ⋮) or as
  * buttons (the detail drawer). The same list in both, so they cannot disagree.
  */
-export function TruckInActions({ visit, rights, waiting, layout, onDelete, onDone }: {
+export function TruckInActions({ visit, rights, waiting, layout, onView, onDelete, onDone }: {
   visit: TruckInVisit;
   rights: TruckInRights;
   waiting: boolean;
   layout: 'menu' | 'buttons';
+  /** The row menu's "View details". The drawer is the details, so it passes none. */
+  onView?: () => void;
   onDelete: () => void;
   /** Called after an item is chosen, so a menu can close. */
   onDone?: () => void;
@@ -65,6 +67,12 @@ export function TruckInActions({ visit, rights, waiting, layout, onDelete, onDon
 
   if (layout === 'menu') {
     return <>
+      {onView && (
+        <button type="button" role="menuitem" className="gecko-dropdown-item"
+          onClick={() => { onDone?.(); onView(); }}>
+          <Icon name="eye" size={13} /> View details
+        </button>
+      )}
       {items.map(it => (
         <React.Fragment key={it.key}>
           {it.danger && <div className="gecko-dropdown-divider" />}

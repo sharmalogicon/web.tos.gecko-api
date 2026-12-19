@@ -39,6 +39,12 @@ export const STATUS_BADGE: Record<TruckInStatus, string> = {
 /** When the truck came through the gate; the arrival when the gate-in is not recorded. */
 export const inAt = (v: TruckInVisit) => v.gateInAt ?? v.arrivedAt;
 
+/** Gate Out opened on this truck, its boxes filled in. Nothing is released by opening it. */
+export const gateOutPath = (truckVisitId: string) => `/gate/eir-out?visit=${encodeURIComponent(truckVisitId)}`;
+
+/** From here a waiting truck may well have left already: Gate Out says so, and the truck list turns amber. */
+export const LONG_WAIT_MINUTES = 12 * 60;
+
 /** Minutes the truck has been waiting, or null once it has left. */
 export function waitingMinutes(v: TruckInVisit, now: number): number | null {
   if (v.gateOutAt) return null;

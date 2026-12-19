@@ -1,6 +1,7 @@
 "use client";
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Icon } from '@/components/ui/Icon';
 import { PartyName } from '@/components/ui/PartyName';
 import { useToast } from '@/components/ui/Toast';
@@ -31,9 +32,17 @@ import { AuditLogSection } from '@/components/audit/AuditLogSection';
 import { WINDOW_PERMISSIONS } from '@/lib/api/window';
 import { truckReceipts, useGateOutReceipts } from './gate-out-receipts';
 import { DateField } from '@/components/ui/DateField';
-import { instantFromLocalInput, localInputValue } from '@/lib/format';
+import { formatDateTime, instantFromLocalInput, localInputValue } from '@/lib/format';
+import { LONG_WAIT_MINUTES } from '../../truck-in-register/_components/truck-in';
 import { GateOutReprints, RowCouponLink } from './GateOutReprints';
 import { GateSaveOverlay, SAVE_CANCELLED, isCashWindowNotReady, useGateSave } from '../../_components/useGateSave';
+
+type VisitWithPickups = TruckVisit & { pickups?: VisitPickup[] };
+
+const readVisit = (id: string) =>
+  apiGet<VisitWithPickups>(`/api/tos/gate/visits/${encodeURIComponent(id)}`);
+
+const NOTHING_WAITING = 'This truck has no box waiting to be released.';
 
 /**
  * GATE OUT — the truck in front of the clerk, and what it came to collect.
@@ -53,7 +62,11 @@ import { GateSaveOverlay, SAVE_CANCELLED, isCashWindowNotReady, useGateSave } fr
  */
 export function GateOutForm() {
   const { can, canAt } = useSession();
-  const { branch } = useFacility();
+  const { branch, branches } = useFacility();
+  const router = useRouter();
+  const pathname = usePathname();
+  /** The truck the register's Gate Out link names. */
+  const linkedVisit = useSearchParams().get('visit');
   const toast = useToast();
   const branchId = branch?.branchId ?? '';
   const mayRecord = can(TOS_PERMISSIONS.gateCreate);
@@ -113,6 +126,18 @@ export function GateOutForm() {
   /** When this truck came in. A box cannot leave on it before that. */
   const [arrivedAt, setArrivedAt] = useState<string | null>(null);
 
+  /** It came in so long ago that it may have left already; worked out when the truck is read. */
+  const [longStay, setLongStay] = useState(false);
+
+  /** Opened from the register's link: after the release, the way back to it is offered. */
+  const [fromRegister, setFromRegister] = useState(false);
+  const [linkState, setLinkState] = useState<{ loading: boolean; note: string | null; error: ApiError | null }>(
+    { loading: false, note: null, error: null });
+  /** The link last acted on. `done` = settled for good; otherwise another depot may try it again. */
+  const linkTried = useRef<{ id: string; branchId: string; done: boolean } | null>(null);
+  /** Each truck chosen or cleared. An answer for an earlier one is dropped. */
+  const visitRequest = useRef(0);
+
   const patchRow = useCallback((key: string, p: Partial<ReleaseRow>) => {
     setRows(rs => rs.map(r => (r.key === key ? { ...r, ...p } : r)));
   }, []);
@@ -127,8 +152,19 @@ export function GateOutForm() {
     : undefined;
   const timeIssue = serverClock ?? clockIssue ?? rowClock;
 
-  /** Pick the truck, then read its visit for the pick-ups it came for. */
-  const pickTruck = useCallback(async (v: OpenVisit) => {
+  /** So that a refresh does not bring back a truck that is finished with. */
+  const dropLink = useCallback(() => {
+    setLinkState({ loading: false, note: null, error: null });
+    if (linkedVisit) router.replace(pathname, { scroll: false });
+  }, [linkedVisit, pathname, router]);
+
+  const noteArrival = useCallback((at: string | null) => {
+    setArrivedAt(at);
+    setLongStay(!!at && Date.now() - Date.parse(at) > LONG_WAIT_MINUTES * 60_000);
+  }, []);
+
+  /** A new truck on the form: who it is, and nothing left over from the last one. */
+  const startTruck = useCallback((v: Omit<OpenVisit, 'status' | 'pickupDropoffMode' | 'pickups'>) => {
     setTruck({
       truckVisitId: v.truckVisitId,
       visitNo: v.visitNo,
@@ -145,21 +181,81 @@ export function GateOutForm() {
     setAttempt(null);
     resetPaid();
     setGateAt(localInputValue());
-    setArrivedAt(v.arrivedAt ?? v.gateInAt ?? null);
+    noteArrival(v.arrivedAt ?? v.gateInAt ?? null);
+  }, [noteArrival, resetPaid]);
+
+  /** What the truck came to collect, and what it paid, off its own visit. */
+  const fillPickups = useCallback((visit: VisitWithPickups) => {
+    noteArrival(visit.arrivedAt ?? visit.gateInAt ?? null);
+    const planned = (visit.pickups ?? []).filter(isPlanned).map(rowFor);
+    setRows(planned);
+    void resolvePaid(visit.truckVisitId, planned);
+  }, [noteArrival, resolvePaid]);
+
+  /** Pick the truck, then read its visit for the pick-ups it came for. */
+  const pickTruck = useCallback(async (v: OpenVisit) => {
+    const request = ++visitRequest.current;
+    dropLink();
+    setFromRegister(false);
+    startTruck(v);
     setLoadingVisit(true);
     try {
-      const visit = await apiGet<TruckVisit & { pickups?: VisitPickup[] }>(
-        `/api/tos/gate/visits/${v.truckVisitId}`);
-      setArrivedAt(visit.arrivedAt ?? visit.gateInAt ?? null);
-      const planned = (visit.pickups ?? []).filter(isPlanned).map(rowFor);
-      setRows(planned);
-      void resolvePaid(v.truckVisitId, planned);
+      const visit = await readVisit(v.truckVisitId);
+      if (request === visitRequest.current) fillPickups(visit);
     } catch (e) {
-      setError(e instanceof ApiError ? e : new ApiError(0, 'The truck could not be read.'));
+      if (request === visitRequest.current) {
+        setError(e instanceof ApiError ? e : new ApiError(0, 'The truck could not be read.'));
+      }
     } finally {
-      setLoadingVisit(false);
+      if (request === visitRequest.current) setLoadingVisit(false);
     }
-  }, [resetPaid, resolvePaid]);
+  }, [dropLink, fillPickups, startTruck]);
+
+  /**
+   * GATE OUT OPENED ON A TRUCK (owner 2026-12-19): the register links here with
+   * `?visit=`. The visit is read BEFORE anything is filled in, so a truck of
+   * another depot, or one with nothing left to collect, leaves the form empty.
+   * It only fills the form: the clerk still checks the box and presses Release.
+   */
+  const openLinked = useCallback(async (id: string) => {
+    const request = ++visitRequest.current;
+    const tried = { id, branchId, done: false };
+    linkTried.current = tried;
+    setLinkState({ loading: true, note: null, error: null });
+    const settle = (note: string | null, problem: ApiError | null = null) =>
+      setLinkState({ loading: false, note, error: problem });
+    try {
+      const visit = await readVisit(id);
+      if (request !== visitRequest.current) return;
+      if (visit.branchId !== branchId) {
+        const where = branches.find(b => b.branchId === visit.branchId)?.displayName;
+        settle(`This truck is at another depot${where ? ` (${where})` : ''}. Switch to that depot to release its box.`);
+        return;
+      }
+      tried.done = true;
+      if (visit.gateOutAt || !(visit.pickups ?? []).some(isPlanned)) { settle(NOTHING_WAITING); return; }
+      settle(null);
+      startTruck({ ...visit, truckCategoryCode: visit.truckCategoryCode ?? null });
+      setLoadingVisit(false);
+      setFromRegister(true);
+      fillPickups(visit);
+    } catch (e) {
+      if (request !== visitRequest.current) return;
+      const problem = e instanceof ApiError ? e : new ApiError(0, 'The truck could not be read.');
+      // Not found, or an id that is not one: either way there is no such truck to release.
+      if (problem.status === 404 || problem.status === 400) settle(NOTHING_WAITING);
+      else settle(null, problem);
+    }
+  }, [branchId, branches, fillPickups, startTruck]);
+
+  // Once per link; again only when the depot changes under a link that was for another one.
+  useEffect(() => {
+    if (!linkedVisit) { linkTried.current = null; return; }
+    if (!branchId || !mayRecord) return;
+    const tried = linkTried.current;
+    if (tried?.id === linkedVisit && (tried.done || tried.branchId === branchId)) return;
+    void openLinked(linkedVisit);
+  }, [branchId, linkedVisit, mayRecord, openLinked]);
 
   /**
    * What the barrier makes of the box the clerk keyed.
@@ -208,6 +304,7 @@ export function GateOutForm() {
       const answer = outcome.value;
       // Answered: the next release (boxes still to load) is a new attempt.
       setAttempt(null);
+      dropLink();
       setResult(answer);
       setAuditKey(k => k + 1);
       setRows(cur => cur.map(r => {
@@ -239,7 +336,7 @@ export function GateOutForm() {
         return got ? { ...r, findings: got.findings ?? [], error: problem } : r;
       }));
     }
-  }, [attempt, branchId, clockIssue, gateAt, ready, rowClock, runSave, saveBusy, saving, toast, truck.truckVisitId]);
+  }, [attempt, branchId, clockIssue, dropLink, gateAt, ready, rowClock, runSave, saveBusy, saving, toast, truck.truckVisitId]);
 
   /** The truck leaves. Refused while it still has a box to collect. */
   async function depart() {
@@ -272,9 +369,12 @@ export function GateOutForm() {
   }
 
   const clear = () => {
+    visitRequest.current++;
+    setLoadingVisit(false); setFromRegister(false);
+    dropLink();
     setTruck(blankGateOutTruck());
     setRows([]); setResult(null); setError(null); setAttempt(null);
-    setGateAt(localInputValue()); setArrivedAt(null);
+    setGateAt(localInputValue()); noteArrival(null);
     paid.reset();
   };
 
@@ -356,9 +456,22 @@ export function GateOutForm() {
               max={localInputValue().slice(0, 10)} invalid={!!timeIssue}
               aria-label="Gate out date"
               onChange={v => { setGateAt(v); setAttempt(null); }} />
+            {picked && longStay && outstanding.length > 0 && (
+              <div className="gecko-eirin-finding gecko-eirin-finding-override gecko-gateout-longstay">
+                <Icon name="alertCircle" size={13} />
+                <span>
+                  This truck came in {formatDateTime(arrivedAt)}. If it already left, set the real time before you release.
+                </span>
+              </div>
+            )}
           </GateField>
         </div>
+        {linkState.loading && <div className="gecko-cell-meta">Reading the truck…</div>}
       </div>
+
+      {linkState.note && <div className="gecko-alert gecko-alert-warning" role="status">{linkState.note}</div>}
+      <ErrorBanner error={linkState.error} fallback="The truck could not be read."
+        retry={linkedVisit ? { onClick: () => void openLinked(linkedVisit), label: 'Try again' } : undefined} />
 
       {saving && <GateSaveOverlay title="Releasing the boxes…" message={savingMessage} onCancel={cancelSave} />}
       {/* Save again only where the release never got a clean answer — the same
@@ -506,6 +619,11 @@ export function GateOutForm() {
               {rows.some(isBlocked) ? 'A refusal above has to be cleared before the truck can go.' : ''}
             </span>
             <div className="gecko-row gecko-gap-2">
+              {result && fromRegister && (
+                <Link href="/gate/truck-in-register" className="gecko-btn gecko-btn-outline gecko-btn-sm">
+                  Back to waiting trucks
+                </Link>
+              )}
               {(rows.length === 0 || allReleased || result?.truckLeftAt) && (
                 <button className="gecko-btn gecko-btn-outline gecko-btn-sm" disabled={departing}
                   onClick={depart}>
