@@ -10543,6 +10543,9 @@ th.gecko-cell-tight {
 }
 .gecko-field-span-2 { grid-column: span 2; }
 .gecko-report-required { color: var(--gecko-error-600); }
+/* "Covers … (n days)" under a report's range; a timed listing past one day says so in amber. */
+.gecko-report-cover { margin-top: 6px; }
+.gecko-report-cover-wide { color: var(--gecko-warning-700); }
 
 /* How a document has to be printed, said beside the button that prints it.
    The EIR goes onto pre-printed stationery: at "Fit to page" every value lands

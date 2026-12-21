@@ -11,6 +11,7 @@ import { useMovements } from '@/lib/api/lookups';
 import { yardsPath, type Yard } from '@/lib/api/yards';
 import { PARAM_LABELS, type ReportDef, type ReportParamKey } from '@/lib/reports-catalog';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
+import { formatDate, formatDateTime } from '@/lib/format';
 
 /**
  * The parameters one report is run with.
@@ -87,6 +88,20 @@ interface OrderTypeRow { orderTypeCode: string; descriptionEn: string; isActive?
 interface EquipmentTypeRow { typeCode: string; descriptionEn: string; isActive: boolean }
 interface VesselRow { vesselCode: string; nameEn: string }
 
+/**
+ * The range a drawer will run, said out loud (owner 2026-12-21): a clerk who
+ * set To to today and left From alone got a month and thought it was a day.
+ * Days are counted inclusively, on the calendar days of the two ends.
+ */
+function rangeCover(from: string, to: string, timed: boolean): { text: string; days: number } | null {
+  const a = from.slice(0, 10), b = to.slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(a) || !/^\d{4}-\d{2}-\d{2}$/.test(b)) return null;
+  const days = Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000) + 1;
+  if (Number.isNaN(days) || days < 1) return null;
+  const end = timed ? `${formatDateTime(from)} → ${formatDateTime(to)}` : `${formatDate(a)} → ${formatDate(b)}`;
+  return { text: `Covers ${end} (${days} day${days === 1 ? '' : 's'})`, days };
+}
+
 /** The local day as yyyy-MM-dd. toISOString would shift it a day in Bangkok. */
 function dayOf(d: Date): string {
   const pad = (n: number) => String(n).padStart(2, '0');
@@ -147,8 +162,10 @@ export function ReportParamsDrawer({ report, onClose, onGenerate, busy, problem 
     setForReport(report.id);
     const today = new Date();
     const from = new Date(today);
-    // A daily sheet opens on today alone, from 00:00 so a box gated at 00:00:30 is in it.
-    if (!report.defaultToday) from.setDate(from.getDate() - 30);
+    // A timed report is a shift's or a day's listing, never a month's
+    // (owner 2026-12-21): it opens on today alone, from 00:00 so a box gated
+    // at 00:00:30 is in it. A date-only report opens on the last 30 days.
+    if (!report.dateTime) from.setDate(from.getDate() - 30);
     // A timed report opens on the whole of each day; the clerk narrows to the
     // shift. The from/to carry a time, so a bare date will not do.
     const thisYear = String(today.getFullYear());
@@ -159,6 +176,21 @@ export function ReportParamsDrawer({ report, onClose, onGenerate, busy, problem 
 
   if (!report) return null;
   const set = <K extends keyof ParamValues>(k: K, v: ParamValues[K]) => setVals(p => ({ ...p, [k]: v }));
+  /**
+   * The two ends never cross (owner 2026-12-21). From past To moves To to that
+   * day, keeping To's time; To before From moves From to that day at 00:00.
+   */
+  const setFrom = (v: string) => setVals(p => {
+    const to = p.dateTo ?? '';
+    if (!v || !to || v.slice(0, 10) <= to.slice(0, 10)) return { ...p, dateFrom: v };
+    return { ...p, dateFrom: v, dateTo: v.slice(0, 10) + (report.dateTime ? (to.slice(10) || 'T23:59') : '') };
+  });
+  const setTo = (v: string) => setVals(p => {
+    const from = p.dateFrom ?? '';
+    if (!v || !from || v.slice(0, 10) >= from.slice(0, 10)) return { ...p, dateTo: v };
+    return { ...p, dateTo: v, dateFrom: v.slice(0, 10) + (report.dateTime ? 'T00:00' : '') };
+  });
+  const cover = rangeCover(vals.dateFrom ?? '', vals.dateTo ?? '', !!report.dateTime);
   const need = (k: ReportParamKey) => report.params.includes(k);
   /**
    * Booking Container List takes EITHER a booking number or a range, never
@@ -334,17 +366,23 @@ export function ReportParamsDrawer({ report, onClose, onGenerate, busy, problem 
                 {report.dateTime ? (
                   <>
                     <DateField withTime size="sm" aria-label="From" value={vals.dateFrom}
-                      onChange={v => set('dateFrom', v)} />
+                      onChange={setFrom} />
                     <DateField withTime size="sm" aria-label="To" value={vals.dateTo}
-                      onChange={v => set('dateTo', v)} />
+                      onChange={setTo} />
                   </>
                 ) : (
                   <>
-                    <DateField value={vals.dateFrom} onChange={v => set('dateFrom', v)} />
-                    <DateField value={vals.dateTo} onChange={v => set('dateTo', v)} />
+                    <DateField value={vals.dateFrom} onChange={setFrom} aria-label="From" />
+                    <DateField value={vals.dateTo} onChange={setTo} aria-label="To" />
                   </>
                 )}
               </div>
+              {cover && (
+                <div className="gecko-cell-meta gecko-report-cover">
+                  {cover.text}
+                  {report.dateTime && cover.days > 1 && <span className="gecko-report-cover-wide"> · more than one day</span>}
+                </div>
+              )}
               {(problem?.field === 'dateFrom' || problem?.field === 'dateTo') && (
                 <div className="gecko-field-error">{problem.message}</div>
               )}
