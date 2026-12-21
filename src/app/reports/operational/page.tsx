@@ -66,12 +66,16 @@ export default function OperationalReportsPage() {
         setActiveReport(null);
       } catch (e) {
         const err = e instanceof ApiError ? e : null;
+        // The field the API named (dateFrom, dateTo, branchId, format), so the range can carry it.
+        const named = err?.status === 400 ? Object.keys(err.fieldErrors)[0] : undefined;
+        const field = named ? named.charAt(0).toLowerCase() + named.slice(1) : undefined;
         setProblem({
           message: err?.status === 403
             ? 'That depot is not one you cover.'
             : err?.status === 404
-              ? 'That depot is not known.'
-              : err?.explanation ?? err?.message ?? 'The report could not be generated.',
+              ? r.notFound ?? 'That depot is not known.'
+              : (field && err?.forField(named!)) || err?.explanation || err?.message || 'The report could not be generated.',
+          field,
         });
       } finally {
         setBusy(false);

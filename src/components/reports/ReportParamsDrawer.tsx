@@ -147,7 +147,8 @@ export function ReportParamsDrawer({ report, onClose, onGenerate, busy, problem 
     setForReport(report.id);
     const today = new Date();
     const from = new Date(today);
-    from.setDate(from.getDate() - 30);
+    // A daily sheet opens on today alone, from 00:00 so a box gated at 00:00:30 is in it.
+    if (!report.defaultToday) from.setDate(from.getDate() - 30);
     // A timed report opens on the whole of each day; the clerk narrows to the
     // shift. The from/to carry a time, so a bare date will not do.
     const thisYear = String(today.getFullYear());
@@ -183,7 +184,12 @@ export function ReportParamsDrawer({ report, onClose, onGenerate, busy, problem 
           </button>
         </div>
 
-        <ErrorBanner error={problem} className="gecko-report-drawer-problem" />
+        {/* The page hands over its own words, not an ApiError: the banner would
+            otherwise say only "It could not be saved." A refusal of the range
+            is shown under the range instead. */}
+        {problem && problem.field !== 'dateFrom' && problem.field !== 'dateTo' && (
+          <ErrorBanner error={problem} heading={problem.message} detail="" className="gecko-report-drawer-problem" />
+        )}
 
         {/* What the report will and will not print, before the clerk waits for
             it. Three of them have no data in Gecko yet and print headings. */}
@@ -322,7 +328,7 @@ export function ReportParamsDrawer({ report, onClose, onGenerate, busy, problem 
               <div className="gecko-field-label">
                 {report.dateLabel ?? 'Date Range'}
                 {report.document?.required?.length ? <span className="gecko-report-required"> *</span> : null}
-                {report.dateTime && <span className="gecko-cell-meta"> · a shift, not a day</span>}
+                {report.dateTime && <span className="gecko-cell-meta">{report.defaultToday ? ' · depot time' : ' · a shift, not a day'}</span>}
               </div>
               <div className="gecko-report-pair">
                 {report.dateTime ? (
@@ -339,6 +345,9 @@ export function ReportParamsDrawer({ report, onClose, onGenerate, busy, problem 
                   </>
                 )}
               </div>
+              {(problem?.field === 'dateFrom' || problem?.field === 'dateTo') && (
+                <div className="gecko-field-error">{problem.message}</div>
+              )}
             </div>
           )}
         </div>

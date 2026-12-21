@@ -107,6 +107,16 @@ export interface ReportDef {
    * belongs on the report, not on the module.
    */
   maxRangeDays?: number;
+  /**
+   * A daily sheet (owner 2026-12-21): a `dateTime` range that opens on today
+   * 00:00 → 23:59 instead of the last 30 days, with no "a shift" hint.
+   */
+  defaultToday?: boolean;
+  /**
+   * What a 404 means on this card. The endpoint is missing until the API that
+   * serves it is published, and a clerk should read that, not "depot unknown".
+   */
+  notFound?: string;
 }
 
 export interface ReportDocument {
@@ -281,6 +291,26 @@ export const OPERATIONAL_REPORTS: ReportDef[] = [
       params: { customer: 'customerCode', agent: 'agentCode', orderType: 'orderType', bookingType: 'bookingType', dateFrom: 'dateFrom', dateTo: 'dateTo' },
       required: ['dateFrom', 'dateTo'],
     }, dateLabel: 'Gate date from / to' },
+
+  /**
+   * KORAKIT's own daily sheet, "สรุปงานประจำวัน KRK DEPOT" (owner 2026-12-21):
+   * gate in, gate out and swaps (the order types ticked Swap) by size-type and
+   * หนัก/เปล่า, each fee on its own row; system totals and EIR counts; box
+   * counts cash / credit; money split into lift fees and everything else.
+   * Completed moves only. Depot only: no other picker.
+   */
+  { id: 'op-daily-work-summary', title: 'สรุปงานประจำวัน (Daily Work Summary)',
+    description: 'Gate in, gate out and swaps by size-type with fees and amounts; cash / credit counts and money; EIR totals.',
+    category: 'operational', group: 'In-Bound Reports', icon: 'truck',
+    params: [],
+    dateTime: true,
+    defaultToday: true,
+    document: {
+      path: '/api/tos/reports/daily-work-summary',
+      params: { dateFrom: 'dateFrom', dateTo: 'dateTo' },
+      required: ['dateFrom', 'dateTo'],
+    }, dateLabel: 'Gate date and time from / to',
+    notFound: 'This report is not available yet.' },
 
   { id: 'op-gate-in-out', title: 'Gate-In / Gate-Out', description: 'All gate movements (both directions) in the date range.',
     category: 'operational', group: 'In-Bound Reports', icon: 'truck',
