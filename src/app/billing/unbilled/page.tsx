@@ -527,16 +527,13 @@ export default function UnbilledOrdersPage_() {
                   <tr>
                     <th className="gecko-unbilled-tick">Select</th>
                     <th>Order no.</th>
-                    <th>Booking - B/L no.</th>
-                    <th>Sub-B/L</th>
+                    <th>Booking - B/L no.<div className="gecko-cell-meta">Sub-B/L</div></th>
                     <th>Booking date</th>
                     <th>Booking type</th>
                     <th>Order type</th>
                     <th>Agent</th>
                     <th>Customer</th>
-                    <th>Vessel</th>
-                    <th>Voyage</th>
-                    <th>Wharf</th>
+                    <th>Vessel / Voy</th>
                     <th>Payment term</th>
                     <th>Billed to</th>
                     <th className="gecko-num">Boxes</th>
@@ -560,16 +557,18 @@ export default function UnbilledOrdersPage_() {
                         <Link href={`/bookings/${o.bookingId}`} className="gecko-link gecko-text-mono"
                           onClick={e => e.stopPropagation()}>{o.orderNo}</Link>
                       </td>
-                      <td className="gecko-text-mono">{o.carrierRef ?? '—'}</td>
-                      <td className="gecko-text-mono">{o.subBlNo ?? '—'}</td>
+                      <td className="gecko-text-mono">
+                        {o.carrierRef ?? '—'}
+                        {o.subBlNo && <div className="gecko-cell-meta">{o.subBlNo}</div>}
+                      </td>
                       <td>{formatDate(o.bookedAt)}</td>
                       <td>{o.bookingTypeCode}</td>
                       <td>{o.orderTypeCode}</td>
                       <td><PartyName code={o.agentCode} name={o.agentName} resolve /></td>
                       <td>{o.customerName ?? o.customerCode ?? '—'}</td>
-                      <td className="gecko-text-mono">{o.vesselCode ?? '—'}</td>
-                      <td className="gecko-text-mono">{o.voyage ?? '—'}</td>
-                      <td>{o.terminalCode ?? '—'}</td>
+                      <td className="gecko-text-mono">
+                        {o.vesselCode || o.voyage ? [o.vesselCode, o.voyage].filter(Boolean).join(' / ') : '—'}
+                      </td>
                       <td>{o.paymentTerms?.join(' · ') || '—'}</td>
                       <td>{o.billTo?.join(' · ') || '—'}</td>
                       <td className="gecko-num">{o.boxes}</td>
@@ -588,7 +587,7 @@ export default function UnbilledOrdersPage_() {
                     {/* These come back beside totalCount, so they cover every
                         matching order — not only the rows on this page. */}
                     <tr className="gecko-unbilled-foot">
-                      <td colSpan={15}>
+                      <td colSpan={12}>
                         All {orders.total} matching order{orders.total === 1 ? '' : 's'}
                       </td>
                       <td className="gecko-num">{page.lines}</td>
@@ -633,12 +632,10 @@ export default function UnbilledOrdersPage_() {
                 <tr>
                   <th>Container no.</th>
                   <th>Size - type</th>
-                  <th>Charge code</th>
-                  <th>Description</th>
+                  <th>Charge code<div className="gecko-cell-meta">Description</div></th>
                   <th>Payment term</th>
                   <th>Billed to</th>
-                  <th>Movement</th>
-                  <th>EIR</th>
+                  <th>Movement<div className="gecko-cell-meta">EIR no.</div></th>
                   <th>Date</th>
                   <th className="gecko-num">Qty</th>
                   <th className="gecko-num">Rate</th>
@@ -655,18 +652,20 @@ export default function UnbilledOrdersPage_() {
                     <td className="gecko-text-mono">
                       {l.chargeCode}
                       {l.isTripCharge && <span className="gecko-trip-badge">per truck</span>}
+                      {l.chargeName && <div className="gecko-cell-meta gecko-unbilled-sub">{l.chargeName}</div>}
                     </td>
-                    <td>{l.chargeName ?? '—'}</td>
                     <td>{l.paymentTermCode}</td>
                     <td>{l.payerName ?? l.payerCode ?? l.billTo}</td>
-                    <td>{l.movementCode ?? '—'}</td>
-                    <td className="gecko-text-mono">{l.eirNo ?? '—'}</td>
+                    <td>
+                      {l.movementCode ?? '—'}
+                      {l.eirNo && <div className="gecko-cell-meta gecko-text-mono">{l.eirNo}</div>}
+                    </td>
                     <td>{formatDate(l.pricedForDate)}</td>
                     <td className="gecko-num">{l.quantity}</td>
                     <td className="gecko-num gecko-text-mono">{l.unitRate?.toFixed(2) ?? '—'}</td>
                     <td className="gecko-num gecko-text-mono">{l.amount.toFixed(2)}</td>
                     <td className="gecko-num gecko-text-mono">{l.taxAmount.toFixed(2)}</td>
-                    <td className="gecko-num gecko-text-mono">{money(l.total, l.currencyCode)}</td>
+                    <td className="gecko-num gecko-text-mono">{l.total.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                   </tr>
                 ))}
               </tbody>

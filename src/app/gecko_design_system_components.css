@@ -9080,6 +9080,8 @@ label.gecko-toggle.gecko-toggle-sm input:checked ~ .gecko-toggle-track .gecko-to
 }
 
 .gecko-unbilled-tick { width: 56px; text-align: center; }
+/* A charge's description under its code: the words, not the code's mono face. */
+.gecko-unbilled-sub { font-family: var(--gecko-font-sans); }
 
 /* The row whose lines are showing below. */
 .gecko-row-open > td { background: var(--gecko-primary-50); }
