@@ -36,7 +36,7 @@ import { ApiError } from '@/lib/api/problem';
 import { toCsv } from '@/lib/api/reports';
 import { amount } from '@/lib/api/charges';
 import {
-  INVOICE_PERMISSIONS, INVOICE_STATUS, invoicePath, invoicesPath, isVoided, voidedInvoiceText,
+  INVOICE_PERMISSIONS, INVOICE_STATUS, downloadInvoiceAttachment, invoicePath, invoicesPath, isVoided, voidedInvoiceText,
   type InvoiceSummary,
 } from '@/lib/api/invoices';
 import { REVENUE_LOOKUPS_PATH, type RevenueLookups } from '@/lib/api/revenue';
@@ -130,6 +130,16 @@ function Invoices() {
   ), 'invoices.csv');
 
   const [deleting, setDeleting] = useState<InvoiceSummary | null>(null);
+
+  const attachment = async (i: InvoiceSummary, format: 'pdf' | 'xlsx') => {
+    try {
+      await downloadInvoiceAttachment(i.invoiceId, i.invoiceNo, format);
+    } catch (e) {
+      const err = e instanceof ApiError ? e : null;
+      toast({ variant: 'danger', title: 'Attachment not printed',
+        message: err?.explanation ?? err?.title ?? 'Could not reach the Gecko API.' });
+    }
+  };
 
   const print = async (i: InvoiceSummary) => {
     try {
@@ -266,6 +276,10 @@ function Invoices() {
                       { key: 'open', label: 'Open', icon: 'eye',
                         onSelect: () => router.push(`/billing/invoices/${encodeURIComponent(i.invoiceId)}`) },
                       { key: 'print', label: 'Print', icon: 'printer', onSelect: () => void print(i) },
+                      { key: 'attachment-pdf', label: 'Invoice Attachment — PDF', icon: 'fileText',
+                        onSelect: () => void attachment(i, 'pdf') },
+                      { key: 'attachment-xlsx', label: 'Invoice Attachment — Excel', icon: 'download',
+                        onSelect: () => void attachment(i, 'xlsx') },
                       ...(mayDelete
                         ? [{ key: 'delete', label: 'Delete', icon: 'trash', danger: true, onSelect: () => setDeleting(i) }]
                         : []),

@@ -18,7 +18,8 @@
  * Not built, so the screen does not offer them: credit notes, and recording a
  * payment against an invoice. `/billing/credit-notes` stays blocked.
  */
-import { apiSend } from './client';
+import { apiDownload, apiSend, saveBlob } from './client';
+import { openPdf } from './open-pdf';
 
 export const INVOICES_PATH = '/api/revenue/invoices';
 
@@ -137,6 +138,25 @@ export const invoicesPath = (q: Partial<InvoiceQuery>, branchId: string, page = 
 };
 
 export const invoicePath = (invoiceId: string) => `${INVOICES_PATH}/${encodeURIComponent(invoiceId)}`;
+
+/**
+ * The invoice's attachment (ใบแนบใบแจ้งหนี้): the invoice header, then a row per
+ * container (in / out, truck, storage days, price, over-day price, total before
+ * VAT), with the container count, VAT 7% and the invoice's grand total. A
+ * voided invoice still prints, marked VOID. Each download is on the audit log.
+ */
+export const invoiceAttachmentPath = (invoiceId: string, format: 'pdf' | 'xlsx') =>
+  `${invoicePath(invoiceId)}/attachment.${format}`;
+
+/** Download the attachment: the PDF opens to print, the workbook is saved. */
+export async function downloadInvoiceAttachment(invoiceId: string, invoiceNo: string, format: 'pdf' | 'xlsx') {
+  if (format === 'pdf') {
+    await openPdf(invoiceAttachmentPath(invoiceId, 'pdf'), `${invoiceNo}-attachment.pdf`);
+    return;
+  }
+  const { blob, filename } = await apiDownload(invoiceAttachmentPath(invoiceId, 'xlsx'));
+  saveBlob(blob, filename ?? `${invoiceNo}-attachment.xlsx`);
+}
 
 export interface SendInvoiceRequest {
   chargeIds: string[];

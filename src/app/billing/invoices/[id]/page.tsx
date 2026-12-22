@@ -33,7 +33,7 @@ import { openPdf } from '@/lib/api/open-pdf';
 import { useFacility } from '@/lib/api/facility';
 import { amount } from '@/lib/api/charges';
 import {
-  INVOICE_PERMISSIONS, INVOICE_STATUS, invoicePath, isVoided, lineView, voidedInvoiceText, type InvoiceDetail,
+  INVOICE_PERMISSIONS, INVOICE_STATUS, downloadInvoiceAttachment, invoicePath, isVoided, lineView, voidedInvoiceText, type InvoiceDetail,
 } from '@/lib/api/invoices';
 import { formatDateTime } from '@/lib/format';
 import { useSession } from '@/lib/auth/session';
@@ -50,7 +50,9 @@ export default function InvoiceDetailPage() {
   const { branch, company } = useFacility();
   const { canAt } = useSession();
   const { data, error, loading, reload } = useApi<InvoiceDetail>(invoiceId ? invoicePath(invoiceId) : null);
-  const [busy, setBusy] = useState<'credit' | 'cash' | null>(null);
+  const [busy, setBusy] = useState<'credit' | 'cash' | 'attachment-pdf' | 'attachment-xlsx' | null>(null);
+  /** The Reports menu is open. */
+  const [reports, setReports] = useState(false);
   const [deleting, setDeleting] = useState(false);
   /** Bumped after a print or a delete, which each record a line, so an open audit log re-reads. */
   const [auditKey, setAuditKey] = useState(0);
@@ -75,7 +77,24 @@ export default function InvoiceDetailPage() {
       setBusy(null);
     }
   };
+  /** The attachment: a row per container. Printed on a deleted invoice too — it carries the VOID mark. */
+  const printAttachment = async (format: 'pdf' | 'xlsx') => {
+    setReports(false);
+    if (!invoiceId || !data?.invoice) return;
+    setBusy(format === 'pdf' ? 'attachment-pdf' : 'attachment-xlsx');
+    try {
+      await downloadInvoiceAttachment(invoiceId, data.invoice.invoiceNo, format);
+      setAuditKey(k => k + 1);
+    } catch (e) {
+      const err = e instanceof ApiError ? e : null;
+      toast({ variant: 'danger', title: 'Attachment not printed',
+        message: err?.explanation ?? err?.title ?? 'Could not reach the Gecko API.' });
+    } finally {
+      setBusy(null);
+    }
+  };
   const inv = data?.invoice;
+  const attaching = busy === 'attachment-pdf' || busy === 'attachment-xlsx';
   const mayDelete = inv?.status === 'ISSUED' && canAt(INVOICE_PERMISSIONS.void, inv.branchId);
   const lines = (data?.lines ?? []).map(lineView);
 
@@ -112,6 +131,29 @@ export default function InvoiceDetailPage() {
               : <Icon name="printer" size={15} />}
             {busy === 'cash' ? 'Preparing…' : 'Print cash format'}
           </button>
+          <div className="gecko-sendto">
+            <button className="gecko-btn gecko-btn-outline gecko-btn-sm" disabled={!inv || busy !== null}
+              aria-haspopup="menu" aria-expanded={reports} onClick={() => setReports(v => !v)}>
+              {attaching
+                ? <span className="gecko-spinner gecko-spinner-sm" />
+                : <Icon name="fileText" size={15} />}
+              {attaching ? 'Preparing…' : 'Reports'} <Icon name="chevronDown" size={11} />
+            </button>
+            {reports && (
+              <>
+                <div className="gecko-menu-scrim" onClick={() => setReports(false)} />
+                <div className="gecko-sendto-menu" role="menu">
+                  <ReportItem label="Invoice Summary — PDF" disabled title={SUMMARY_SOON} onClick={() => setReports(false)} />
+                  <ReportItem label="Invoice Summary — Excel" disabled title={SUMMARY_SOON} onClick={() => setReports(false)} />
+                  <div className="gecko-filter-divider" />
+                  <ReportItem label="Invoice Attachment — PDF" title={ATTACHMENT_HELP}
+                    onClick={() => void printAttachment('pdf')} />
+                  <ReportItem label="Invoice Attachment — Excel" title={ATTACHMENT_HELP}
+                    onClick={() => void printAttachment('xlsx')} />
+                </div>
+              </>
+            )}
+          </div>
           {mayDelete && (
             <button className="gecko-btn gecko-btn-danger gecko-btn-sm" disabled={busy !== null}
               onClick={() => setDeleting(true)}>
@@ -278,5 +320,18 @@ function Total({ label, value, rule, big }: { label: string; value: string; rule
       <span>{label}</span>
       <span className="gecko-mono">{value}</span>
     </div>
+  );
+}
+
+const SUMMARY_SOON = 'Coming soon: the summary format is being agreed';
+const ATTACHMENT_HELP = 'The invoice header, then a row per container: in / out, truck, storage days, price and total before VAT.';
+
+function ReportItem({ label, disabled, title, onClick }: {
+  label: string; disabled?: boolean; title?: string; onClick: () => void;
+}) {
+  return (
+    <button type="button" className="gecko-sendto-item" role="menuitem" disabled={disabled} title={title} onClick={onClick}>
+      <span className="gecko-sendto-item-label">{label}</span>
+    </button>
   );
 }
