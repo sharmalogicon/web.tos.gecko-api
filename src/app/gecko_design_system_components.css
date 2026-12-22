@@ -9080,6 +9080,13 @@ label.gecko-toggle.gecko-toggle-sm input:checked ~ .gecko-toggle-track .gecko-to
 }
 
 .gecko-unbilled-tick { width: 56px; text-align: center; }
+/* The two tables scroll sideways inside their card rather than being cut off
+   at its edge. The orders table keeps a working width, so a narrow screen
+   scrolls instead of squeezing every column into three lines. */
+.gecko-unbilled-scroll { width: 100%; overflow-x: auto; }
+.gecko-unbilled-orders { min-width: 1500px; }
+.gecko-unbilled-orders th { white-space: nowrap; }
+.gecko-unbilled-nowrap { white-space: nowrap; }
 /* A charge's description under its code: the words, not the code's mono face. */
 .gecko-unbilled-sub { font-family: var(--gecko-font-sans); }
 

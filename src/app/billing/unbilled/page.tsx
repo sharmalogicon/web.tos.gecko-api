@@ -521,13 +521,12 @@ export default function UnbilledOrdersPage_() {
           </div>
         ) : (
           <>
-            <div className="gecko-table-wrap">
-              <table className="gecko-table">
+            <div className="gecko-unbilled-scroll">
+              <table className="gecko-table gecko-unbilled-orders">
                 <thead>
                   <tr>
                     <th className="gecko-unbilled-tick">Select</th>
-                    <th>Order no.</th>
-                    <th>Booking - B/L no.<div className="gecko-cell-meta">Sub-B/L</div></th>
+                    <th>Booking - B/L no.<div className="gecko-cell-meta">Sub-B/L · Order no.</div></th>
                     <th>Booking date</th>
                     <th>Booking type</th>
                     <th>Order type</th>
@@ -553,13 +552,13 @@ export default function UnbilledOrdersPage_() {
                         <input type="checkbox" className="gecko-checkbox" checked={picked.has(o.orderNo)}
                           aria-label={`Select ${o.orderNo}`} onChange={() => toggle(o.orderNo)} />
                       </td>
-                      <td>
-                        <Link href={`/bookings/${o.bookingId}`} className="gecko-link gecko-text-mono"
-                          onClick={e => e.stopPropagation()}>{o.orderNo}</Link>
-                      </td>
-                      <td className="gecko-text-mono">
+                      <td className="gecko-text-mono gecko-unbilled-nowrap">
                         {o.carrierRef ?? '—'}
                         {o.subBlNo && <div className="gecko-cell-meta">{o.subBlNo}</div>}
+                        <div className="gecko-cell-meta">
+                          <Link href={`/bookings/${o.bookingId}`} className="gecko-link"
+                            onClick={e => e.stopPropagation()}>{o.orderNo}</Link>
+                        </div>
                       </td>
                       <td>{formatDate(o.bookedAt)}</td>
                       <td>{o.bookingTypeCode}</td>
@@ -587,7 +586,7 @@ export default function UnbilledOrdersPage_() {
                     {/* These come back beside totalCount, so they cover every
                         matching order — not only the rows on this page. */}
                     <tr className="gecko-unbilled-foot">
-                      <td colSpan={12}>
+                      <td colSpan={11}>
                         All {orders.total} matching order{orders.total === 1 ? '' : 's'}
                       </td>
                       <td className="gecko-num">{page.lines}</td>
@@ -626,7 +625,7 @@ export default function UnbilledOrdersPage_() {
         ) : visibleLines.length === 0 ? (
           <div className="gecko-dash-placeholder">Nothing invoiceable on this order.</div>
         ) : (
-          <div className="gecko-table-wrap">
+          <div className="gecko-unbilled-scroll">
             <table className="gecko-table">
               <thead>
                 <tr>
