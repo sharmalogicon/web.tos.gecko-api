@@ -20,9 +20,12 @@ import type { GateDirection } from '@/lib/api/tos';
  * search the same B/L appears once per box. A list of bookings would make the
  * clerk pick twice.
  *
- * `Search` matches the B/L (`carrierRef`), the order number and the container
- * number, and the server filters by direction, so a pick-up never offers a box
- * waiting to come in.
+ * `Search` takes SEVERAL WORDS, in any order (API 2026-12-23). Every word must
+ * be found in part of the container no., B/L, sub B/L, order no., customer ref,
+ * vessel, voyage, customer (English or Thai) or size — so "SG4400 2253" is that
+ * box on that B/L, on a B/L of hundreds. Container matches come first. The text
+ * goes as typed, spaces and all. The server filters by direction too, so a
+ * pick-up never offers a box waiting to come in.
  */
 
 export interface BookableBox {
@@ -35,6 +38,12 @@ export interface BookableBox {
   lineCode: string;
   agentCode: string | null;
   customerCode: string | null;
+  /** Each may be null: shown on the second line, left out when absent. */
+  customerName?: string | null;
+  vesselName?: string | null;
+  voyage?: string | null;
+  subBlNo?: string | null;
+  customerRef?: string | null;
   containerNo: string | null;
   equipmentTypeCode: string | null;
   nextStep: {
@@ -45,6 +54,9 @@ export interface BookableBox {
     fullEmpty: 'FULL' | 'EMPTY';
   } | null;
 }
+
+/** The API counts at most this many matches; at the cap the true number is "more". */
+const BOOKABLE_COUNT_CAP = 500;
 
 export function BookingPicker({ branchId, value, direction, exclude, disabled, error, onPick, onClear }: {
   branchId: string;
@@ -61,6 +73,8 @@ export function BookingPicker({ branchId, value, direction, exclude, disabled, e
   const [text, setText] = useState('');
   const [open, setOpen] = useState(false);
   const [rows, setRows] = useState<BookableBox[]>([]);
+  /** How many matched in all; the API counts at most BOOKABLE_COUNT_CAP. */
+  const [total, setTotal] = useState(0);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const wrap = useRef<HTMLDivElement>(null);
@@ -79,15 +93,17 @@ export function BookingPicker({ branchId, value, direction, exclude, disabled, e
       for (const id of excluded.split(',').filter(Boolean)) {
         params.append('excludeBookingContainerIds', id);
       }
-      apiGet<{ items: BookableBox[] }>(`/api/tos/gate/bookable-boxes?${params}`)
+      apiGet<{ items: BookableBox[]; totalCount?: number }>(`/api/tos/gate/bookable-boxes?${params}`)
         .then(page => {
           if (cancelled) return;
           setRows(page.items ?? []);
+          setTotal(page.totalCount ?? page.items?.length ?? 0);
           setFailure(null);
         })
         .catch((e: unknown) => {
           if (cancelled) return;
           setRows([]);
+          setTotal(0);
           setFailure(e instanceof ApiError ? e.message : 'Could not search bookings.');
         })
         .finally(() => { if (!cancelled) setBusy(false); });
@@ -118,6 +134,10 @@ export function BookingPicker({ branchId, value, direction, exclude, disabled, e
   }
 
   const tooShort = text.trim().length < 2;
+  const words = text.trim().toUpperCase().split(/\s+/).filter(Boolean);
+  /** A sub B/L or customer ref earns its place only when the clerk typed part of it. */
+  const typedIn = (v: string | null | undefined) =>
+    !!v && words.some(w => v.toUpperCase().includes(w));
 
   return (
     <div ref={wrap} className="gecko-booking-picker">
@@ -125,8 +145,8 @@ export function BookingPicker({ branchId, value, direction, exclude, disabled, e
         className={`gecko-input gecko-text-mono${error ? ' gecko-input-error' : ''}`}
         value={text}
         disabled={disabled}
-        placeholder="B/L, booking or container no."
-        aria-label="Booking or B/L number"
+        placeholder="B/L, container, vessel, customer…"
+        aria-label="Search by B/L, container, vessel or customer"
         onFocus={() => setOpen(true)}
         onChange={e => { setText(e.target.value.toUpperCase()); setOpen(true); }} />
 
@@ -134,7 +154,7 @@ export function BookingPicker({ branchId, value, direction, exclude, disabled, e
         <div className="gecko-card gecko-booking-drop" role="listbox">
           {tooShort && (
             <div className="gecko-cell-meta gecko-booking-drop-note">
-              Type two characters of the B/L, the booking number or the box.
+              Type part of the container, B/L, vessel or customer. Several words narrow the list.
             </div>
           )}
           {busy && <div className="gecko-cell-meta gecko-booking-drop-note">Searching…</div>}
@@ -144,20 +164,37 @@ export function BookingPicker({ branchId, value, direction, exclude, disabled, e
               Nothing matching is waiting to go {direction === 'IN' ? 'in' : 'out'}.
             </div>
           )}
-          {!tooShort && rows.map(r => (
-            <button key={r.bookingContainerId} type="button" role="option" aria-selected={false}
-              className="gecko-booking-row" onClick={() => { onPick(r); setOpen(false); setText(''); }}>
-              <span className="gecko-text-mono gecko-booking-row-ref">{r.containerNo || '(no box yet)'}</span>
-              <span className="gecko-flex-1 gecko-min-w-0 gecko-booking-row-bl">
-                {r.carrierRef || r.orderNo}
-                <span className="gecko-cell-meta"> · {r.orderTypeCode}</span>
-              </span>
-              <span className="gecko-cell-meta">{r.equipmentTypeCode}</span>
-              <span className="gecko-cell-meta gecko-booking-row-step">
-                {r.nextStep?.movementCode} · {r.nextStep?.fullEmpty}
-              </span>
-            </button>
-          ))}
+          {!tooShort && rows.map(r => {
+            const ship = [r.vesselName, r.voyage].filter(Boolean).join(' ');
+            const second = [
+              r.carrierRef || r.orderNo,
+              r.orderTypeCode,
+              ship,
+              r.customerName,
+              typedIn(r.subBlNo) ? `Sub B/L ${r.subBlNo}` : null,
+              typedIn(r.customerRef) ? `Ref ${r.customerRef}` : null,
+            ].filter((s): s is string => !!s);
+            return (
+              <button key={r.bookingContainerId} type="button" role="option" aria-selected={false}
+                className="gecko-booking-row gecko-booking-row-two"
+                onClick={() => { onPick(r); setOpen(false); setText(''); }}>
+                <span className="gecko-booking-line1">
+                  <span className="gecko-text-mono gecko-booking-row-ref">{r.containerNo || '(no box yet)'}</span>
+                  <span className="gecko-cell-meta">{r.equipmentTypeCode}</span>
+                  <span className="gecko-cell-meta gecko-booking-row-step">
+                    {r.nextStep?.movementCode} · {r.nextStep?.fullEmpty}
+                  </span>
+                </span>
+                <span className="gecko-cell-meta gecko-booking-line2">{second.join(' · ')}</span>
+              </button>
+            );
+          })}
+          {!tooShort && !busy && !failure && total > rows.length && (
+            <div className="gecko-cell-meta gecko-booking-drop-note gecko-booking-more" role="status">
+              Showing {rows.length} of {total >= BOOKABLE_COUNT_CAP ? `${BOOKABLE_COUNT_CAP}+` : total}.
+              {' '}Type part of the container no.
+            </div>
+          )}
         </div>
       )}
       {error && <div className="gecko-field-error">{error}</div>}

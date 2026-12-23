@@ -8991,6 +8991,15 @@ label.gecko-toggle.gecko-toggle-sm input:checked ~ .gecko-toggle-track .gecko-to
 .gecko-booking-row-bl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gecko-booking-row-step { white-space: nowrap; }
 
+/* A box result in two lines (2026-12-23): the box on top, then where it belongs
+   — B/L, order type, ship, customer. The second line WRAPS: a B/L is never cut,
+   because the B/L is how the clerk tells two look-alike boxes apart. */
+.gecko-booking-row-two { flex-direction: column; align-items: stretch; gap: 2px; }
+.gecko-booking-line1 { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.gecko-booking-line2 { overflow-wrap: anywhere; line-height: 1.35; }
+/* "Showing 25 of 118": not an option, so not a button and not clickable. */
+.gecko-booking-more { border-top: 1px solid var(--gecko-border); margin-top: 4px; }
+
 @media (max-width: 620px) {
   .gecko-move-bl { width: 100%; }
   .gecko-booking-drop { min-width: 0; }
