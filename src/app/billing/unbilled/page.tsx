@@ -10,7 +10,7 @@ import { DateField } from '@/components/ui/DateField';
 import { PartyPicker, type PartyPickerHandle } from '@/components/ui/PartyPicker';
 import type { PartyRole } from '@/lib/api/parties';
 import { usePartyName } from '@/lib/api/party-names';
-import { apiDownload, apiGet, saveBlob } from '@/lib/api/client';
+import { ApiError, api, apiDownload, apiGet, saveBlob } from '@/lib/api/client';
 import { openPdf } from '@/lib/api/open-pdf';
 import { useApi, useApiList } from '@/lib/api/use-api';
 import { useServerList } from '@/lib/api/use-server-list';
@@ -22,9 +22,9 @@ import { formatDate } from '@/lib/format';
 import { CHARGE_PERMISSIONS, type Unbilled } from '@/lib/api/charges';
 import {
   PROGRESS_LABELS, UNBILLED_ORDERS_PATH, UNBILLED_PROGRESS, blankUnbilledQuery, money,
-  selectionTotals, unbilledChargesReportPath, unbilledExportPath, unbilledLinesPath, unbilledParams,
-  unbilledSummaryPath,
-  type UnbilledLine, type UnbilledOrder, type UnbilledOrdersPage, type UnbilledProgress,
+  selectionTotals, unbilledChargesReportPath, unbilledExportPath, unbilledLinesPath, unbilledParams, UNBILLED_LINES_BATCH,
+  unbilledOrdersPagePath, unbilledStatementBody, unbilledStatementPath, unbilledSummaryPath, UNBILLED_SELECT_ALL_PAGE,
+  type UnbilledDateBy, type UnbilledLine, type UnbilledOrder, type UnbilledOrdersPage, type UnbilledProgress,
   type UnbilledQuery,
 } from '@/lib/api/unbilled-orders';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
@@ -71,7 +71,12 @@ export default function UnbilledOrdersPage_() {
 
   const [form, setForm] = useState<UnbilledQuery>(blankUnbilledQuery);
   const [applied, setApplied] = useState<UnbilledQuery>(blankUnbilledQuery);
-  const [picked, setPicked] = useState<Set<string>>(new Set());
+  /**
+   * The ticked orders, WITH their rows: a tick on page 1 still counts once the
+   * grid shows page 3, and "Select all matching" ticks orders never on screen.
+   * The totals strip is summed from these, not from the page.
+   */
+  const [picked, setPicked] = useState<Map<string, UnbilledOrder>>(new Map());
   const [openOrder, setOpenOrder] = useState<string | null>(null);
   /** What each company box could not be made sense of. Empty is the normal day. */
   const [filterErrors, setFilterErrors] = useState<Partial<Record<PartyFilter, string>>>({});
@@ -118,7 +123,7 @@ export default function UnbilledOrdersPage_() {
 
   // ── the lines of whatever is being looked at ──────────────────────────────
   const shown = useMemo(
-    () => (picked.size > 0 ? [...picked] : openOrder ? [openOrder] : []),
+    () => (picked.size > 0 ? [...picked.keys()] : openOrder ? [openOrder] : []),
     [picked, openOrder]);
   /**
    * One piece of state carrying WHAT it was read for, so "still loading" is
@@ -138,9 +143,18 @@ export default function UnbilledOrdersPage_() {
   useEffect(() => {
     if (!branchId || shownKey === '') return;
     let cancelled = false;
-    Promise.all(shownKey.split(',')
-      .map(o => apiGet<UnbilledLine[]>(unbilledLinesPath(applied, branchId, o))))
-      .then(all => { if (!cancelled) setLoaded({ key: readKey, lines: all.flat(), error: null }); })
+    // Batches ONE AFTER ANOTHER, never all at once: the database takes only so
+    // many reads at a time, and a page of ticks must not use them all.
+    const read = async () => {
+      const orders = shownKey.split(',');
+      const all: UnbilledLine[][] = [];
+      for (let i = 0; i < orders.length && !cancelled; i += UNBILLED_LINES_BATCH) {
+        all.push(await apiGet<UnbilledLine[]>(unbilledLinesPath(applied, branchId, orders.slice(i, i + UNBILLED_LINES_BATCH))));
+      }
+      return all.flat();
+    };
+    read()
+      .then(lines => { if (!cancelled) setLoaded({ key: readKey, lines, error: null }); })
       .catch((e: unknown) => {
         if (cancelled) return;
         setLoaded({
@@ -158,7 +172,90 @@ export default function UnbilledOrdersPage_() {
   const linesError = fresh ? loaded.error : null;
   const visibleLines = fresh ? loaded.lines : [];
 
-  const totals = useMemo(() => selectionTotals(rows, picked), [rows, picked]);
+  const totals = useMemo(() => selectionTotals([...picked.values()], picked), [picked]);
+
+  /**
+   * SELECT ALL N MATCHING — every page, not just this one.
+   *
+   * The pages are read ONE AFTER ANOTHER at UNBILLED_SELECT_ALL_PAGE a page:
+   * the database takes only so many reads at once. Stop (or Esc) ends it and
+   * ticks nothing, and a new search ends it too: those orders answered a
+   * question nobody is asking any more.
+   */
+  const [selectingAll, setSelectingAll] = useState<{ read: number; of: number } | null>(null);
+  const selectAbort = useRef<AbortController | null>(null);
+  const stopSelectingAll = useCallback(() => {
+    selectAbort.current?.abort();
+    selectAbort.current = null;
+    setSelectingAll(null);
+  }, []);
+  useEffect(() => stopSelectingAll, [applied, branchId, stopSelectingAll]);
+  useEffect(() => {
+    if (!selectingAll) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') stopSelectingAll(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [selectingAll, stopSelectingAll]);
+  const selectAllMatching = async () => {
+    selectAbort.current?.abort();
+    const ac = new AbortController();
+    selectAbort.current = ac;
+    setSelectingAll({ read: 0, of: orders.total });
+    const all = new Map<string, UnbilledOrder>();
+    try {
+      for (let p = 1; ; p++) {
+        const pg = await api<UnbilledOrdersPage>(
+          unbilledOrdersPagePath(applied, branchId, p, UNBILLED_SELECT_ALL_PAGE), { signal: ac.signal });
+        if (ac.signal.aborted) return;
+        for (const o of pg.items) all.set(o.orderNo, o);
+        setSelectingAll({ read: all.size, of: pg.totalCount });
+        if (pg.items.length < UNBILLED_SELECT_ALL_PAGE || p * UNBILLED_SELECT_ALL_PAGE >= pg.totalCount) break;
+      }
+      setPicked(all);
+    } catch (e) {
+      if (ac.signal.aborted) return;
+      toast.toast({
+        variant: 'danger', title: 'Not every order could be ticked',
+        message: `${e instanceof ApiError ? (e.explanation ?? e.message) : 'The list could not be read.'} Nothing was ticked; try again.`,
+      });
+    } finally {
+      if (selectAbort.current === ac) { selectAbort.current = null; setSelectingAll(null); }
+    }
+  };
+
+  /**
+   * PRINT STATEMENT — the ticked orders, or everything found when none are.
+   * 409: nothing in it is unbilled any more (invoiced meanwhile), so the list
+   * is read again rather than left offering what is gone.
+   */
+  const [stating, setStating] = useState<'pdf' | 'xlsx' | null>(null);
+  const printStatement = async (format: 'pdf' | 'xlsx') => {
+    setStating(format);
+    const body = unbilledStatementBody(applied, branchId, [...picked.keys()]);
+    const name = `unbilled-statement-${new Date().toISOString().slice(0, 10)}.${format}`;
+    try {
+      if (format === 'pdf') await openPdf(unbilledStatementPath('pdf'), name, body);
+      else {
+        const file = await apiDownload(unbilledStatementPath('xlsx'), body);
+        saveBlob(file.blob, file.filename ?? name);
+      }
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409) {
+        toast.toast({ variant: 'warning', title: 'Nothing left to print', message: e.explanation ?? e.message });
+        setPicked(new Map());
+        setLinesNonce(n => n + 1);
+        orders.reload();
+        summary.reload();
+      } else {
+        toast.toast({
+          variant: 'danger', title: 'The statement could not be made',
+          message: e instanceof ApiError ? (e.explanation ?? e.message) : 'Try again.',
+        });
+      }
+    } finally {
+      setStating(null);
+    }
+  };
 
   /**
    * SEARCH — INCLUDING THE COMPANY A CLERK TYPED AND NEVER PICKED.
@@ -199,7 +296,7 @@ export default function UnbilledOrdersPage_() {
       if (Object.keys(problems).length > 0) return;
       setForm(next);
       setApplied(next);
-      setPicked(new Set());
+      setPicked(new Map());
       setOpenOrder(null);
       setOvertaken(false);
     } finally {
@@ -209,7 +306,7 @@ export default function UnbilledOrdersPage_() {
 
   const reset = () => {
     const blank = blankUnbilledQuery();
-    setForm(blank); setApplied(blank); setPicked(new Set()); setOpenOrder(null);
+    setForm(blank); setApplied(blank); setPicked(new Map()); setOpenOrder(null);
     setFilterErrors({}); setOvertaken(false);
   };
 
@@ -221,7 +318,7 @@ export default function UnbilledOrdersPage_() {
   const clearFilter = (patch: Partial<UnbilledQuery>) => {
     setForm(f => ({ ...f, ...patch }));
     setApplied(a => ({ ...a, ...patch }));
-    setPicked(new Set());
+    setPicked(new Map());
     setOpenOrder(null);
   };
 
@@ -267,9 +364,9 @@ export default function UnbilledOrdersPage_() {
     })),
     [visibleLines]);
 
-  const toggle = (orderNo: string) => setPicked(cur => {
-    const next = new Set(cur);
-    if (next.has(orderNo)) next.delete(orderNo); else next.add(orderNo);
+  const toggle = (o: UnbilledOrder) => setPicked(cur => {
+    const next = new Map(cur);
+    if (next.has(o.orderNo)) next.delete(o.orderNo); else next.set(o.orderNo, o);
     return next;
   });
 
@@ -434,6 +531,13 @@ export default function UnbilledOrdersPage_() {
             </select>
           </Field>
 
+          <Field label="Date by">
+            <select className="gecko-input" value={form.dateBy} aria-label="Date by"
+              onChange={e => set({ dateBy: e.target.value as UnbilledDateBy })}>
+              <option value="MOVEMENT">Movement</option>
+              <option value="DEPARTURE">Departure</option>
+            </select>
+          </Field>
           <Field label="From">
             <DateField value={form.from} max={form.to || undefined} aria-label="From date"
               onChange={v => set({ from: v })} />
@@ -489,6 +593,17 @@ export default function UnbilledOrdersPage_() {
         </div>
       )}
 
+      {applied.dateBy === 'DEPARTURE' && !applied.vesselCode.trim() && !applied.voyage.trim()
+        && (page?.linesWithoutDeparture ?? 0) > 0 && (
+        <div className="gecko-error-note gecko-error-note-warning">
+          <Icon name="alertCircle" size={13} />
+          <div>
+            {page?.linesWithoutDeparture} charge line{page?.linesWithoutDeparture === 1 ? '' : 's'} of this period
+            belong to no container stay and are not listed. Search by Movement to see them.
+          </div>
+        </div>
+      )}
+
       {overtaken && (
         <div className="gecko-error-note gecko-error-note-warning">
           <Icon name="alertCircle" size={13} />
@@ -501,10 +616,29 @@ export default function UnbilledOrdersPage_() {
         <div className="gecko-row gecko-row-between gecko-unbilled-head">
           <div className="gecko-card-title">Orders</div>
           <div className="gecko-row gecko-gap-2">
-            <button className="gecko-btn gecko-btn-ghost gecko-btn-sm" disabled={rows.length === 0}
-              onClick={() => setPicked(new Set(rows.map(o => o.orderNo)))}>Select all</button>
-            <button className="gecko-btn gecko-btn-ghost gecko-btn-sm" disabled={picked.size === 0}
-              onClick={() => setPicked(new Set())}>Unselect all</button>
+            {selectingAll ? (
+              <>
+                <span className="gecko-cell-meta" role="status">
+                  <span className="gecko-spinner gecko-spinner-sm" /> Ticking {selectingAll.read} of {selectingAll.of}…
+                </span>
+                <button className="gecko-btn gecko-btn-ghost gecko-btn-sm" onClick={stopSelectingAll}
+                  title="Stop (Esc) — nothing is ticked">
+                  <Icon name="x" size={13} /> Stop
+                </button>
+              </>
+            ) : (
+              <>
+                <button className="gecko-btn gecko-btn-ghost gecko-btn-sm" disabled={rows.length === 0}
+                  title="The orders on this page"
+                  onClick={() => setPicked(new Map(rows.map(o => [o.orderNo, o])))}>Select all</button>
+                {orders.total > rows.length && (
+                  <button className="gecko-btn gecko-btn-ghost gecko-btn-sm"
+                    onClick={() => void selectAllMatching()}>Select all {orders.total} matching</button>
+                )}
+              </>
+            )}
+            <button className="gecko-btn gecko-btn-ghost gecko-btn-sm" disabled={picked.size === 0 || !!selectingAll}
+              onClick={() => setPicked(new Map())}>Unselect all</button>
           </div>
         </div>
 
@@ -550,7 +684,7 @@ export default function UnbilledOrdersPage_() {
                       onClick={() => setOpenOrder(o.orderNo)}>
                       <td className="gecko-unbilled-tick" onClick={e => e.stopPropagation()}>
                         <input type="checkbox" className="gecko-checkbox" checked={picked.has(o.orderNo)}
-                          aria-label={`Select ${o.orderNo}`} onChange={() => toggle(o.orderNo)} />
+                          aria-label={`Select ${o.orderNo}`} onChange={() => toggle(o)} />
                       </td>
                       <td className="gecko-text-mono gecko-unbilled-nowrap">
                         {o.carrierRef ?? '—'}
@@ -723,6 +857,26 @@ export default function UnbilledOrdersPage_() {
             <Icon name="send" size={13} /> New credit invoice
           </button>
         </div>
+        <div className="gecko-row gecko-gap-2 gecko-flex-wrap gecko-unbilled-statement">
+          <button className="gecko-btn gecko-btn-outline gecko-btn-sm"
+            disabled={!branchId || stating !== null || rows.length === 0}
+            title={picked.size > 0 ? `The ${picked.size} ticked order(s)` : 'Everything found'}
+            onClick={() => void printStatement('pdf')}>
+            {stating === 'pdf' ? <span className="gecko-spinner gecko-spinner-sm" /> : <Icon name="print" size={13} />}
+            {stating === 'pdf' ? 'Preparing…' : 'Print statement'}
+          </button>
+          <button className="gecko-btn gecko-btn-outline gecko-btn-sm"
+            disabled={!branchId || stating !== null || rows.length === 0}
+            title={picked.size > 0 ? `The ${picked.size} ticked order(s)` : 'Everything found'}
+            onClick={() => void printStatement('xlsx')}>
+            {stating === 'xlsx' ? <span className="gecko-spinner gecko-spinner-sm" /> : <Icon name="download" size={13} />}
+            {stating === 'xlsx' ? 'Preparing…' : 'Statement (Excel)'}
+          </button>
+          <span className="gecko-cell-meta">
+            {picked.size > 0 ? `${picked.size} ticked order(s). ` : 'Nothing ticked: everything found. '}
+            Print before invoicing. The statement is not saved.
+          </span>
+        </div>
       </div>
 
       {invoicing && (
@@ -791,7 +945,9 @@ interface Chip {
 
 /** Back to "all" for one filter — which for Filter by is ALL, not ''. */
 const blankValue = (key: keyof UnbilledQuery): Partial<UnbilledQuery> =>
-  key === 'progress' ? { progress: 'ALL' } : ({ [key]: '' } as Partial<UnbilledQuery>);
+  key === 'progress' ? { progress: 'ALL' }
+    : key === 'dateBy' ? { dateBy: 'MOVEMENT' }
+      : ({ [key]: '' } as Partial<UnbilledQuery>);
 
 /**
  * THE APPLIED QUERY, IN ONE LINE OF CHIPS.
@@ -830,6 +986,7 @@ function appliedChips(q: UnbilledQuery): Chip[] {
   // The sailing REPLACES the dates rather than narrowing them, so only the pair
   // the query actually sends is chipped — see unbilledParams().
   if (!q.vesselCode.trim() && !q.voyage.trim()) {
+    if (q.dateBy === 'DEPARTURE') push('dateBy', 'Date by', { text: 'Departure' });
     if (q.from) push('from', 'From', { text: formatDate(q.from) });
     if (q.to) push('to', 'To', { text: formatDate(q.to) });
   }

@@ -30,9 +30,9 @@ import { amount } from '@/lib/api/charges';
 import { formatContainerNo } from '@/lib/api/tos';
 import {
   canChangePayer, canDivide, cashInvoicePdfPath, channelLabel, downloadReceiptPdf,
-  printReceiptParts, printedPartsToast, receiptPath, voidReceipt, type Receipt,
+  partsBy, printReceiptsTogether, receiptPath, voidReceipt, type Receipt,
 } from '@/lib/api/receipts';
-import { SplitReceiptModal } from '../../_components/SplitReceiptModal';
+import { SplitReceiptModal, type SplitMode } from '../../_components/SplitReceiptModal';
 import { AuditLogSection } from '@/components/audit/AuditLogSection';
 import { openPdf } from '@/lib/api/open-pdf';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
@@ -46,7 +46,8 @@ export default function CashBillPage() {
   const { user } = useSession();
   const { toast } = useToast();
   const [voiding, setVoiding] = useState(false);
-  const [splitting, setSplitting] = useState(false);
+  /** The split dialog, and the mode it opens on: the Split buttons each open their own. */
+  const [splitting, setSplitting] = useState<SplitMode | null>(null);
   const [cashInvoice, setCashInvoice] = useState(false);
   /**
    * Bumped after anything on this page that writes an audit line — a void, a
@@ -125,11 +126,25 @@ export default function CashBillPage() {
           <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={reload} disabled={!r}>
             <Icon name="refreshCcw" size={14} /> Refresh
           </button>
-          {/* Any issued receipt can be made out to somebody else; only a gate
+          {/* Any issued receipt can be made out to somebody else; only a
               receipt of today can have its lines shared out, so the label says
               which of the two is on offer. */}
+          {/* A cash invoice of several boxes is often wanted one receipt per box
+              (owner 2026-12-23): offered straight on the receipt, today only. */}
+          {r && maySplit && canDivide(r) && partsBy(r.lines, 'CONTAINER') > 1 && (
+            <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={() => setSplitting('CONTAINER')}
+              title="One receipt per container, same payer; this number stays on the first">
+              <Icon name="transferH" size={14} /> Split by container
+            </button>
+          )}
+          {r && maySplit && canDivide(r) && partsBy(r.lines, 'CHARGE_CODE') > 1 && (
+            <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={() => setSplitting('CHARGE_CODE')}
+              title="One receipt per charge code, same payer; this number stays on the first">
+              <Icon name="transferH" size={14} /> Split by charge code
+            </button>
+          )}
           {r && maySplit && canChangePayer(r) && (
-            <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={() => setSplitting(true)}
+            <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={() => setSplitting('reissue')}
               title={canDivide(r)
                 ? 'Share the charges between payers, or change who the whole receipt is made out to'
                 : 'Change who this receipt is made out to — it keeps its number'}>
@@ -356,10 +371,11 @@ export default function CashBillPage() {
       {r && <AuditLogSection path={`${receiptPath(r.receiptId)}/audit`} refreshKey={auditKey} />}
 
       {r && splitting && (
-        <SplitReceiptModal receiptId={r.receiptId}
-          onClose={() => setSplitting(false)}
+        <SplitReceiptModal receiptId={r.receiptId} initialMode={splitting}
+          onClose={() => setSplitting(null)}
+          onSplitBy={() => { setSplitting(null); reload(); touchedAudit(); }}
           onDone={made => {
-            setSplitting(false);
+            setSplitting(null);
             // One part is a change of payer IN PLACE — same id, same number —
             // so this page is simply re-read. Several parts keep the original
             // as the first and add new numbers; nothing is voided either way.
@@ -384,8 +400,11 @@ export default function CashBillPage() {
                   label: `Print all ${made.length}`,
                   onClick: () => {
                     void (async () => {
-                      const say = printedPartsToast(await printReceiptParts(made, 'receipt'), 'receipt');
-                      if (say) toast(say);
+                      try {
+                        await printReceiptsTogether(made);
+                      } catch (e) {
+                        toast({ variant: 'danger', title: 'Receipts not printed', message: e instanceof ApiError ? e.explanation ?? e.title : 'Could not reach the Gecko API.' });
+                      }
                       touchedAudit();
                     })();
                   },

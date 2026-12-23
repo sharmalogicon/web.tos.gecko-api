@@ -26,6 +26,13 @@ export const PROGRESS_LABELS: Record<UnbilledProgress, string> = {
  * they are mapped rather than spread — a lowercase key is silently ignored and
  * the clerk gets a list that quietly does not match what they asked for.
  */
+/**
+ * Which date From / To mean. MOVEMENT is the gate move of the line (the old
+ * meaning, sent as nothing); DEPARTURE is the day the container LEFT the depot,
+ * so a period's statement holds the stays that ended in it (owner 2026-12-23).
+ */
+export type UnbilledDateBy = 'MOVEMENT' | 'DEPARTURE';
+
 export interface UnbilledQuery {
   agentCode: string;
   forwarderCode: string;
@@ -41,6 +48,7 @@ export interface UnbilledQuery {
   progress: UnbilledProgress;
   from: string;
   to: string;
+  dateBy: UnbilledDateBy;
 }
 
 export const blankUnbilledQuery = (): UnbilledQuery => ({
@@ -48,7 +56,7 @@ export const blankUnbilledQuery = (): UnbilledQuery => ({
   vesselCode: '', voyage: '',
   bookingTypeCode: '', orderTypeCode: '', carrierRef: '',
   movementCode: '', paymentTermCode: '', chargeCode: '',
-  progress: 'ALL', from: '', to: '',
+  progress: 'ALL', from: '', to: '', dateBy: 'MOVEMENT',
 });
 
 /** One order waiting to be invoiced. */
@@ -103,6 +111,11 @@ export interface UnbilledOrdersPage {
   amount: number;
   tax: number;
   total: number;
+  /**
+   * Departure only: lines of the period that belong to no container stay (a
+   * booking charge, say) and so have no departure day. They are not listed.
+   */
+  linesWithoutDeparture?: number;
 }
 
 /** One charge line of an order. */
@@ -163,6 +176,8 @@ export function unbilledParams(q: UnbilledQuery, branchId: string): Record<strin
   } else {
     add('From', q.from);
     add('To', q.to);
+    // With the dates it qualifies, and only then: a sailing has no "by".
+    if (q.dateBy === 'DEPARTURE') p.DateBy = 'DEPARTURE';
   }
   return p;
 }
@@ -195,12 +210,51 @@ export const unbilledExportPath = (q: UnbilledQuery, branchId: string) =>
 export const unbilledChargesReportPath = (q: UnbilledQuery, branchId: string, format: 'pdf' | 'xlsx') =>
   `/api/revenue/charges/unbilled/charges.${format}?${new URLSearchParams(unbilledParams(q, branchId))}`;
 
-/** The lines read is per order — it answers 400 without one. */
-export const unbilledLinesPath = (q: UnbilledQuery, branchId: string, orderNo: string) =>
-  `${UNBILLED_LINES_PATH}?${new URLSearchParams({ ...unbilledParams(q, branchId), OrderNo: orderNo })}`;
+/**
+ * The lines of MANY orders in one read: `OrderNo` repeated, once per order
+ * (the API binds it as string[]). It answers 400 with none. One GET per
+ * ticked order was 100 calls for 100 ticks, more than Azure SQL takes at
+ * once (KORAKIT 2026-12-23), so the screen asks in batches of
+ * UNBILLED_LINES_BATCH instead.
+ */
+export const unbilledLinesPath = (q: UnbilledQuery, branchId: string, orderNos: readonly string[]) => {
+  const p = new URLSearchParams(unbilledParams(q, branchId));
+  for (const o of orderNos) p.append('OrderNo', o);
+  return `${UNBILLED_LINES_PATH}?${p}`;
+};
+
+/** Orders per lines read: 200 rows a page is at most 4 calls, and the URL stays short. */
+export const UNBILLED_LINES_BATCH = 50;
+
+/** Orders per page when "Select all matching" reads the rest of the list. */
+export const UNBILLED_SELECT_ALL_PAGE = 200;
+
+/** One page of the orders list, as the grid asks for it. */
+export const unbilledOrdersPagePath = (q: UnbilledQuery, branchId: string, page: number, pageSize: number) =>
+  `${UNBILLED_ORDERS_PATH}?${new URLSearchParams({ ...unbilledParams(q, branchId), page: String(page), pageSize: String(pageSize) })}`;
+
+/**
+ * THE STATEMENT — what the customer owes, printed BEFORE it is invoiced.
+ *
+ * POSTed, because the ticked orders can be hundreds and do not fit a URL. The
+ * body is the applied filters in camelCase (the same ones the grid sends, so it
+ * prints what is on screen) plus `orderNo` for the ticked ones. Nothing ticked
+ * = no `orderNo`, and everything found prints. Nothing is saved.
+ */
+export const unbilledStatementPath = (format: 'pdf' | 'xlsx') =>
+  `/api/revenue/charges/unbilled/statement.${format}`;
+
+export function unbilledStatementBody(q: UnbilledQuery, branchId: string, orderNos: readonly string[]) {
+  const body: Record<string, string | string[]> = {};
+  for (const [k, v] of Object.entries(unbilledParams(q, branchId))) {
+    body[k.charAt(0).toLowerCase() + k.slice(1)] = v;
+  }
+  if (orderNos.length > 0) body.orderNo = [...orderNos];
+  return body;
+}
 
 /** What the ticked orders add up to, so nobody ticks blind. */
-export function selectionTotals(orders: UnbilledOrder[], picked: Set<string>) {
+export function selectionTotals(orders: UnbilledOrder[], picked: { has(orderNo: string): boolean }) {
   const rows = orders.filter(o => picked.has(o.orderNo));
   return {
     orders: rows.length,

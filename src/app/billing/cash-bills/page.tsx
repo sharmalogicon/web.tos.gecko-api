@@ -47,6 +47,7 @@ import { CustomerPicker, defaultAddress, payerFrom, type PickedCustomer } from '
 import { PaymentPanel } from './_components/PaymentPanel';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
 import { BusyOverlay } from '@/components/ui/BusyOverlay';
+import { DateField } from '@/components/ui/DateField';
 
 export default function CustomerCashBillPage() {
   return (
@@ -80,6 +81,9 @@ function CashBill() {
 
   const [picked, setPicked] = useState<PickedCustomer | null>(null);
   const [orderFilter, setOrderFilter] = useState(fromOrder);
+  /** Departed from / to: only the boxes that have left the depot in those days. */
+  const [departedFrom, setDepartedFrom] = useState('');
+  const [departedTo, setDepartedTo] = useState('');
   const [remarks, setRemarks] = useState('');
   const [rate, setRate] = useState<WithholdingRate>(0);
   const [payments, setPayments] = useState<CashBillPayment[]>(ONE_CASH_PAYMENT);
@@ -123,7 +127,7 @@ function CashBill() {
   }, [fromCustomer, picked]);
 
   const path = customerCode && branchId
-    ? cashBillLinesPath(branchId, customerCode, orderFilter || undefined)
+    ? cashBillLinesPath(branchId, customerCode, orderFilter || undefined, { from: departedFrom, to: departedTo })
     : null;
   const { data, error, loading, reload } = useApi<CashBillLine[]>(path);
   const lines = useMemo(() => data ?? [], [data]);
@@ -367,6 +371,22 @@ function CashBill() {
               <input id="orderFilter" className="gecko-input gecko-text-mono" disabled={saving || !picked}
                 placeholder="Every open booking of this customer"
                 value={orderFilter} onChange={e => setOrderFilter(e.target.value.toUpperCase())} />
+            </div>
+            <div className="gecko-form-group">
+              <span className="gecko-form-label">
+                Departed from / to <span className="gecko-cell-meta">(optional)</span>
+              </span>
+              <div className="gecko-grid-2">
+                <DateField value={departedFrom} aria-label="Departed from" disabled={saving || !picked}
+                  max={departedTo || undefined} onChange={v => { setDepartedFrom(v); setTicked(null); }} />
+                <DateField value={departedTo} aria-label="Departed to" disabled={saving || !picked}
+                  min={departedFrom || undefined} onChange={v => { setDepartedTo(v); setTicked(null); }} />
+              </div>
+              {(departedFrom || departedTo) && (
+                <div className="gecko-helper-text">
+                  Only containers that have left the depot in these days are listed.
+                </div>
+              )}
             </div>
             <div className="gecko-form-group">
               <label className="gecko-form-label" htmlFor="remarks">Remarks</label>

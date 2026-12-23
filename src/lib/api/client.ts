@@ -207,9 +207,14 @@ export interface Download {
   contentType: string | null;
 }
 
-/** GET a file (a PDF, a workbook) as a Blob with the name the server gave it. */
-export async function apiDownload(path: string): Promise<Download> {
-  const response = await authorised(path, { method: "GET" }, true);
+/**
+ * A file (a PDF, a workbook) as a Blob with the name the server gave it. GET,
+ * or POST with a JSON body when one is given (a statement of the ticked
+ * orders, several receipts in one PDF).
+ */
+export async function apiDownload(path: string, body?: unknown): Promise<Download> {
+  const response = await authorised(path,
+    body === undefined ? { method: "GET" } : { method: "POST", body: JSON.stringify(body) }, true);
   return {
     blob: await response.blob(),
     filename: filenameOf(response.headers.get("Content-Disposition")),

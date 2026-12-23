@@ -108,7 +108,7 @@ export interface Receipt {
   voidReason: string | null;
   replacesReceiptNo: string | null;
   replacedByReceiptNo: string | null;
-  /** GATE | WINDOW | CASH_BILL … — where it was issued. Only a GATE one may be split. */
+  /** GATE | WINDOW | CASH_BILL | TRUCKING … — where it was issued. Any but trucking may be split on its day. */
   issuedFrom: string | null;
   /** On a receipt that CAME OUT of a split: the original it was carved from. */
   splitFromReceiptNo: string | null;
@@ -179,6 +179,19 @@ export async function printReceiptParts(
   return out;
 }
 
+/**
+ * EVERY PART IN ONE PDF (owner 2026-12-23): `POST …/receipts/print` with the
+ * ids, in the order given. A split by container can make dozens of parts, and
+ * a tab per part is a tab per part — so this is the one way "Print all" prints.
+ */
+export const RECEIPTS_PRINT_PATH = `${RECEIPTS_PATH}/print`;
+
+export async function printReceiptsTogether(parts: { receiptId: string; receiptNo: string }[]): Promise<void> {
+  if (parts.length === 0) return;
+  const name = parts.length === 1 ? `${parts[0].receiptNo}.pdf` : `${parts[0].receiptNo}-and-${parts.length - 1}-more.pdf`;
+  await openPdf(RECEIPTS_PRINT_PATH, name, { receiptIds: parts.map(p => p.receiptId) });
+}
+
 /** What to tell the clerk after {@link printReceiptParts}, or null if nothing needs saying. */
 export function printedPartsToast(r: PrintedParts, kind: 'receipt' | 'coupon'):
   { variant: 'success' | 'warning' | 'danger'; title: string; message: string } | null {
@@ -244,7 +257,7 @@ export const channelLabel = (c: string) => CHANNEL_LABEL[c] ?? c;
  * channel. The original is then VOIDED with `splitIntoReceiptNos` pointing at
  * its replacements, so the audit trail survives.
  *
- * Only a GATE receipt, only ISSUED, only on the day it was issued — the API
+ * Only ISSUED, only on the day it was issued, never a trucking receipt — the API
  * answers 409 to anything else, and `canDivide` mirrors that. A CHANGE OF
  * PAYER is looser — any issued receipt, any day — so `canChangePayer` decides
  * whether the button appears at all.
@@ -287,6 +300,38 @@ export const splitReceipt = (id: string, body: SplitReceiptRequest) =>
 
 export const getReceipt = (id: string) => apiGet<Receipt>(receiptPath(id));
 
+/**
+ * SPLIT BY CONTAINER / BY CHARGE CODE (owner 2026-12-23). The server makes one
+ * part per container (or per charge code), same payer, same payments shared
+ * out; the first part keeps the original number. Only the reason is keyed.
+ * At most SPLIT_BY_MAX_PARTS parts. A trucking receipt is refused with 409.
+ */
+export type SplitBy = 'CONTAINER' | 'CHARGE_CODE';
+export const SPLIT_BY_MAX_PARTS = 300;
+
+export interface SplitByPart {
+  receiptId: string;
+  receiptNo: string;
+  containerNos: string[];
+  chargeCodes: string[];
+  lines: number;
+  subtotal: number;
+  tax: number;
+  total: number;
+  withholdingTaxAmount: number;
+  nettAmount: number;
+}
+
+export interface SplitByResult { splitReceiptNo: string; by: SplitBy; parts: SplitByPart[] }
+
+export const splitReceiptBy = (id: string, by: SplitBy, reason: string) =>
+  apiSend<SplitByResult>('POST', `${receiptPath(id)}/split-by`, { by, reason });
+
+/** How many receipts a split by container / charge code would make of these lines. */
+export function partsBy(lines: readonly Pick<ReceiptLine, 'containerNo' | 'chargeCode'>[], by: SplitBy): number {
+  return new Set(lines.map(l => (by === 'CONTAINER' ? (l.containerNo ?? '').toUpperCase() : l.chargeCode))).size;
+}
+
 /** Vector offers withholding only over ฿1,000 (§8) — the same rule as the window. */
 export const WITHHOLDING_FLOOR = 1000;
 
@@ -299,8 +344,8 @@ export const WITHHOLDING_FLOOR = 1000;
  * IN PLACE: same id, same number, same lines, same payments, same coupons.
  * Only who it is made out to changes. Nothing is voided.
  *
- * DIVIDING is two or more parts, and that is still a gate receipt on the day it
- * was issued. The first part keeps the original number; the rest get new ones.
+ * DIVIDING is two or more parts, on the day it was issued — any issued receipt
+ * (gate, window, cash bill) since 2026-12-23; the API refuses a trucking one. The first part keeps the original number; the rest get new ones.
  *
  * Both are structural rather than `Pick<Receipt, …>`: the cash window carries
  * its own Receipt shape (window.ts) and the same questions are asked of both.
@@ -318,7 +363,7 @@ export const canChangePayer = (r: ReceiptFacts): boolean => r?.status === 'ISSUE
  * 409 is shown as it words it.
  */
 export function canDivide(r: ReceiptFacts): boolean {
-  if (!r || r.issuedFrom !== 'GATE' || r.status !== 'ISSUED') return false;
+  if (!r || r.status !== 'ISSUED') return false;
   const issued = new Date(r.receiptAt);
   if (Number.isNaN(issued.getTime())) return false;
   const now = new Date();

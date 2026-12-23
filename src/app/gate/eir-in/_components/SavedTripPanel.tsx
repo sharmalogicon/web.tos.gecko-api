@@ -6,7 +6,7 @@ import { useToast } from '@/components/ui/Toast';
 import { ApiError } from '@/lib/api/problem';
 import { EIR_PRINT_NOTE, openPdf } from '@/lib/api/open-pdf';
 import { SplitReceiptModal } from '@/app/billing/_components/SplitReceiptModal';
-import { printReceiptParts, printedPartsToast, type Receipt } from '@/lib/api/receipts';
+import { printReceiptParts, printReceiptsTogether, printedPartsToast } from '@/lib/api/receipts';
 import type { TripSaveResult } from '@/lib/api/gate-trips';
 import { AuditLogSection } from '@/components/audit/AuditLogSection';
 
@@ -38,7 +38,7 @@ export function SavedTripPanel({ result }: { result: TripSaveResult }) {
    * A ONE-PART answer is a change of payer, not a split: same id, same number.
    * It is still kept, because the payer printed on the paper has changed.
    */
-  const [parts, setParts] = useState<Receipt[] | null>(null);
+  const [parts, setParts] = useState<{ receiptId: string; receiptNo: string }[] | null>(null);
   /** Which document is being fetched — the pressed button spins, not all of them. */
   const [printing, setPrinting] = useState<string | null>(null);
   /**
@@ -105,6 +105,15 @@ export function SavedTripPanel({ result }: { result: TripSaveResult }) {
     if (partList.length === 0) return;
     if (!begin(kind)) return;
     try {
+      // Several receipts print as ONE document (owner 2026-12-23), never a tab per part.
+      if (kind === 'receipt' && partList.length > 1) {
+        try {
+          await printReceiptsTogether(partList);
+        } catch (e) {
+          toast({ variant: 'danger', title: 'Receipts not printed', message: e instanceof ApiError ? e.explanation ?? e.title : 'Could not reach the Gecko API.' });
+        }
+        return;
+      }
       const say = printedPartsToast(await printReceiptParts(partList, kind), kind);
       if (say) toast(say);
     } finally {
@@ -231,6 +240,7 @@ export function SavedTripPanel({ result }: { result: TripSaveResult }) {
       {splitting && result.receipt && (
         <SplitReceiptModal receiptId={result.receipt.receiptId}
           onClose={() => setSplitting(false)}
+          onSplitBy={r => { setSplitting(false); setParts(r.parts); }}
           onDone={made => {
             setSplitting(false);
             setParts(made);

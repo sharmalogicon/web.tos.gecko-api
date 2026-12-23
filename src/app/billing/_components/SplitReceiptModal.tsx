@@ -1,5 +1,6 @@
 "use client";
 import React, { useMemo, useState } from 'react';
+import Link from 'next/link';
 import { Icon } from '@/components/ui/Icon';
 import { Modal } from '@/components/ui/Modal';
 import { useApi } from '@/lib/api/use-api';
@@ -8,15 +9,19 @@ import { amount } from '@/lib/api/charges';
 import { formatContainerNo } from '@/lib/api/tos';
 import { CHANNEL_LABEL, PAYMENT_CHANNELS, type PaymentChannel } from '@/lib/api/window';
 import {
-  canChangePayer, canDivide, channelLabel, receiptPath, splitReceipt, WITHHOLDING_FLOOR,
-  SPLIT_REASON_MAX, SPLIT_REASON_MIN,
-  type Receipt, type ReceiptLine, type SplitPart,
+  canChangePayer, canDivide, channelLabel, partsBy, printReceiptsTogether, receiptPath, splitReceipt, splitReceiptBy,
+  WITHHOLDING_FLOOR, SPLIT_BY_MAX_PARTS, SPLIT_REASON_MAX, SPLIT_REASON_MIN,
+  type Receipt, type ReceiptLine, type SplitBy, type SplitByResult, type SplitPart,
 } from '@/lib/api/receipts';
 import { CustomerPicker, type PickedCustomer } from './PartyPicker';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
 
+/** What the dialog does: a payer split, a payer change, or one part per container / per charge code. */
+export type SplitMode = 'split' | 'reissue' | SplitBy;
+
 /**
- * SPLIT A GATE RECEIPT between the parties who actually owe it.
+ * SPLIT A CASH RECEIPT between the parties who actually owe it — or, since
+ * 2026-12-23, into one receipt per container or per charge code, same payer.
  *
  * The barrier takes one truck on one receipt, and only afterwards does the
  * driver say two of the boxes are the haulier's.
@@ -68,11 +73,15 @@ const newPart = (): PartDraft => ({
 
 const to2 = (n: number) => Math.round(n * 100) / 100;
 
-export function SplitReceiptModal({ receiptId, onClose, onDone }: {
+export function SplitReceiptModal({ receiptId, initialMode, onClose, onDone, onSplitBy }: {
   receiptId: string;
+  /** Open on this mode — "Split by container" offered after a cash invoice is saved. */
+  initialMode?: SplitMode;
   onClose: () => void;
   /** The new receipts, in the order the parts were built. */
   onDone: (receipts: Receipt[]) => void;
+  /** A split by container / charge code is done and its parts were shown; the caller re-reads. */
+  onSplitBy?: (result: SplitByResult) => void;
 }) {
   /**
    * The receipt is re-read here rather than handed in.
@@ -116,11 +125,19 @@ export function SplitReceiptModal({ receiptId, onClose, onDone }: {
    *
    * To the API they are one call: the number of parts decides which it is.
    */
-  const [mode, setMode] = useState<'split' | 'reissue'>('reissue');
+  const [mode, setMode] = useState<SplitMode>(initialMode ?? 'reissue');
+  /** The parts of a split by container / charge code, once it is done. */
+  const [byResult, setByResult] = useState<SplitByResult | null>(null);
+  const [printing, setPrinting] = useState(false);
+  const [printProblem, setPrintProblem] = useState<ApiError | null>(null);
   // Nothing to divide with one charge — and nothing MAY be divided unless the
-  // API would take it, so a cash-bill or an older receipt is a payer change.
+  // API would take it, so yesterday's receipt is a payer change.
   const onlyReissue = lines.length < 2 || !canDivide(receipt);
-  const reissue = onlyReissue || mode === 'reissue';
+  /** Receipts a split by container / by charge code would make. One would change nothing, so that mode is not offered. */
+  const byCount = useMemo(() => ({ CONTAINER: partsBy(lines, 'CONTAINER'), CHARGE_CODE: partsBy(lines, 'CHARGE_CODE') }), [lines]);
+  const offers = (b: SplitBy) => !onlyReissue && byCount[b] > 1 && byCount[b] <= SPLIT_BY_MAX_PARTS;
+  const by: SplitBy | null = (mode === 'CONTAINER' || mode === 'CHARGE_CODE') && offers(mode) ? mode : null;
+  const reissue = !by && (onlyReissue || mode !== 'split');
   /** In a re-issue the whole receipt is this one part. */
   const target = extra[0];
   /** Where a line goes. Anything pointing at a removed part falls back to staying. */
@@ -146,19 +163,26 @@ export function SplitReceiptModal({ receiptId, onClose, onDone }: {
     return (PAYMENT_CHANNELS as readonly string[]).includes(best ?? '') ? (best as PaymentChannel) : 'CASH';
   }, [receipt]);
 
-  /** A part's own money. W/H mirrors the gate: 3% of the amount before VAT. */
+  /**
+   * A part's own money. W/H is a rate of the amount before VAT: the receipt's
+   * own rate (1 or 3) when it already had tax withheld, on a part of any size
+   * (owner 2026-12-23); otherwise 3%, offered over ฿1,000 as at the gate.
+   */
+  const withheldRate = (receipt?.withholdingTaxAmount ?? 0) > 0 && receipt?.withholdingTaxRate
+    ? receipt.withholdingTaxRate : null;
   const sumOf = (p: PartDraft) => {
     const mine = linesOf(p.key);
     const net = to2(mine.reduce((n, l) => n + l.amount, 0));
     const tax = to2(mine.reduce((n, l) => n + l.taxAmount, 0));
     const total = to2(net + tax);
-    const mayWithhold = total > WITHHOLDING_FLOOR;
+    const rate = withheldRate ?? 3;
+    const mayWithhold = withheldRate !== null || total > WITHHOLDING_FLOOR;
     // Re-issuing changes the name on the receipt, not the deal: the original's
     // withholding carries over until the clerk says otherwise, because the
     // payments must still come to total − withheld.
     const on = p.whtSet ? p.wht : (reissue ? (receipt?.withholdingTaxAmount ?? 0) > 0 : false);
-    const wht = on && mayWithhold ? to2((net * 3) / 100) : 0;
-    return { net, tax, total, wht, nett: to2(total - wht), mayWithhold, lines: mine.length };
+    const wht = on && mayWithhold ? to2((net * rate) / 100) : 0;
+    return { net, tax, total, wht, rate, nett: to2(total - wht), mayWithhold, lines: mine.length };
   };
 
   /**
@@ -268,7 +292,7 @@ export function SplitReceiptModal({ receiptId, onClose, onDone }: {
   const reasonOk = reason.trim().length >= SPLIT_REASON_MIN;
   const reasonError = problem?.forField('reason');
 
-  const ready = Boolean(
+  const ready = by ? Boolean(receipt && splittable && reasonOk && !busy) : Boolean(
     receipt && splittable && (reissue || moved > 0)
     && empty.length === 0 && noPayer.length === 0 && !missingRef
     && unbalanced.length === 0 && check.balanced && reasonOk && !busy,
@@ -276,6 +300,7 @@ export function SplitReceiptModal({ receiptId, onClose, onDone }: {
 
   const why = !receipt ? ''
     : !splittable ? 'Only an issued receipt can be changed.'
+      : by ? (reasonOk ? '' : `Say why — at least ${SPLIT_REASON_MIN} characters.`)
       : reissue ? ''
       : moved === 0 ? 'Tick the charges that go to the other payer.'
         : empty.length > 0
@@ -310,6 +335,16 @@ export function SplitReceiptModal({ receiptId, onClose, onDone }: {
     if (!ready || !receipt) return;
     setBusy(true);
     setProblem(null);
+    if (by) {
+      try {
+        setByResult(await splitReceiptBy(receipt.receiptId, by, reason.trim()));
+      } catch (e) {
+        setProblem(e instanceof ApiError ? e : new ApiError(0, 'The receipt could not be split.'));
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
     try {
       const body: SplitPart[] = sending.map(p => {
         const who = payerOf(p)!;
@@ -337,6 +372,86 @@ export function SplitReceiptModal({ receiptId, onClose, onDone }: {
     }
   }
 
+  /** Every part in ONE PDF, in order — never a tab per part. */
+  async function printAll(result: SplitByResult) {
+    setPrinting(true);
+    setPrintProblem(null);
+    try {
+      await printReceiptsTogether(result.parts);
+    } catch (e) {
+      setPrintProblem(e instanceof ApiError ? e : new ApiError(0, 'The receipts could not be printed.'));
+    } finally {
+      setPrinting(false);
+    }
+  }
+
+  if (byResult) {
+    const done = () => (onSplitBy ? onSplitBy(byResult) : onClose());
+    const sum = (k: 'subtotal' | 'tax' | 'total' | 'nettAmount') => to2(byResult.parts.reduce((n, p) => n + p[k], 0));
+    return (
+      <Modal isOpen onClose={done} size="xl" closeOnBackdrop={false}
+        title={`${byResult.splitReceiptNo} split into ${byResult.parts.length} receipts`}
+        subtitle={`By ${byResult.by === 'CONTAINER' ? 'container' : 'charge code'} · the first keeps the number · the money does not change`}
+        footer={
+          <>
+            <span className="gecko-flex-1" />
+            <button className="gecko-btn gecko-btn-outline gecko-btn-sm" disabled={printing} onClick={() => void printAll(byResult)}>
+              {printing ? <span className="gecko-spinner gecko-spinner-sm" /> : <Icon name="printer" size={13} />}
+              {printing ? 'Preparing…' : `Print all ${byResult.parts.length}`}
+            </button>
+            <button className="gecko-btn gecko-btn-primary gecko-btn-sm" onClick={done}>Done</button>
+          </>
+        }>
+        <div className="gecko-stack">
+          <ErrorBanner error={printProblem} fallback="The receipts could not be printed." />
+          <div className="gecko-table-clip">
+            <table className="gecko-table gecko-table-compact">
+              <thead>
+                <tr>
+                  <th>Receipt</th>
+                  <th>{byResult.by === 'CONTAINER' ? 'Container' : 'Charge code'}</th>
+                  <th className="gecko-num">Lines</th>
+                  <th className="gecko-num">Amount</th>
+                  <th className="gecko-num">VAT</th>
+                  <th className="gecko-num">Total</th>
+                  <th className="gecko-num">Nett</th>
+                </tr>
+              </thead>
+              <tbody>
+                {byResult.parts.map(p => (
+                  <tr key={p.receiptId}>
+                    <td>
+                      <Link href={`/billing/receipts/${encodeURIComponent(p.receiptId)}`} className="gecko-link gecko-mono">
+                        {p.receiptNo}
+                      </Link>
+                    </td>
+                    <td className="gecko-mono">
+                      {(byResult.by === 'CONTAINER' ? p.containerNos.map(formatContainerNo) : p.chargeCodes).join(', ') || '—'}
+                    </td>
+                    <td className="gecko-num">{p.lines}</td>
+                    <td className="gecko-num gecko-mono">{m(p.subtotal)}</td>
+                    <td className="gecko-num gecko-mono">{m(p.tax)}</td>
+                    <td className="gecko-num gecko-mono">{m(p.total)}</td>
+                    <td className="gecko-num gecko-mono gecko-mono-strong">{m(p.nettAmount)}</td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr>
+                  <td colSpan={3}><strong>Together</strong></td>
+                  <td className="gecko-num gecko-mono">{m(sum('subtotal'))}</td>
+                  <td className="gecko-num gecko-mono">{m(sum('tax'))}</td>
+                  <td className="gecko-num gecko-mono">{m(sum('total'))}</td>
+                  <td className="gecko-num gecko-mono gecko-mono-strong">{m(sum('nettAmount'))}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </div>
+      </Modal>
+    );
+  }
+
   return (
     <Modal isOpen onClose={onClose} size="xl" closeOnBackdrop={false}
       title={`Split ${receipt?.receiptNo ?? 'this receipt'}`}
@@ -351,7 +466,7 @@ export function SplitReceiptModal({ receiptId, onClose, onDone }: {
             <Icon name="send" size={13} />
             {busy
               ? (reissue ? 'Changing the payer…' : 'Splitting…')
-              : reissue ? 'Change payer' : `Split into ${parts.length} receipts`}
+              : reissue ? 'Change payer' : `Split into ${by ? byCount[by] : parts.length} receipts`}
           </button>
         </>
       }>
@@ -364,7 +479,7 @@ export function SplitReceiptModal({ receiptId, onClose, onDone }: {
           fallback="It was refused."
           heading={problem?.status === 409 ? 'The server refused it' : undefined}
           detail={problem?.status === 409 && !problem.explanation
-            ? 'Dividing a receipt needs a gate receipt of today, and the parts must come to what was taken.'
+            ? 'Only a receipt of today can be divided (not a trucking receipt), and the parts must come to what was taken.'
             : undefined}
         />
 
@@ -383,8 +498,8 @@ export function SplitReceiptModal({ receiptId, onClose, onDone }: {
                 to divide, so the choice is not offered — it is a re-issue. */}
             {!onlyReissue && (
               <div className="gecko-split-modes" role="radiogroup" aria-label="What to do with this receipt">
-                <button role="radio" aria-checked={!reissue} disabled={busy}
-                  className={`gecko-btn gecko-btn-sm ${reissue ? 'gecko-btn-outline' : 'gecko-btn-primary'}`}
+                <button role="radio" aria-checked={!reissue && !by} disabled={busy}
+                  className={`gecko-btn gecko-btn-sm ${reissue || by ? 'gecko-btn-outline' : 'gecko-btn-primary'}`}
                   onClick={() => setMode('split')}>
                   Split between payers
                 </button>
@@ -393,20 +508,41 @@ export function SplitReceiptModal({ receiptId, onClose, onDone }: {
                   onClick={() => setMode('reissue')}>
                   Re-issue to another payer
                 </button>
+                {offers('CONTAINER') && (
+                  <button role="radio" aria-checked={by === 'CONTAINER'} disabled={busy}
+                    className={`gecko-btn gecko-btn-sm ${by === 'CONTAINER' ? 'gecko-btn-primary' : 'gecko-btn-outline'}`}
+                    onClick={() => setMode('CONTAINER')}>
+                    Split by container
+                  </button>
+                )}
+                {offers('CHARGE_CODE') && (
+                  <button role="radio" aria-checked={by === 'CHARGE_CODE'} disabled={busy}
+                    className={`gecko-btn gecko-btn-sm ${by === 'CHARGE_CODE' ? 'gecko-btn-primary' : 'gecko-btn-outline'}`}
+                    onClick={() => setMode('CHARGE_CODE')}>
+                    Split by charge code
+                  </button>
+                )}
               </div>
             )}
 
             <div className="gecko-alert gecko-alert-info">
               <Icon name="alertCircle" size={16} />
               <span>
-                {reissue ? (
+                {by ? (
+                  <>
+                    This makes <strong>{byCount[by]} receipts</strong>, one per {by === 'CONTAINER' ? 'container' : 'charge code'},
+                    {' '}all made out to <strong>{originalName}</strong>. <strong>{receipt.receiptNo} keeps the first</strong>;
+                    {' '}the others get new numbers. The payments are shared out by the server — there is no payer,
+                    {' '}payment or withholding tax to key. Nothing is refunded and no price changes.
+                  </>
+                ) : reissue ? (
                   <>
                     {lines.length < 2
                       ? <>{receipt.receiptNo} has one charge, so it cannot be divided — but you can change
                           who it is made out to. </>
                       : !divisible
-                        ? <>This receipt cannot be divided — that is a gate receipt, on the day it was
-                            issued — but you can change who it is made out to. </>
+                        ? <>This receipt cannot be divided — only a receipt of today can be — but you can
+                            change who it is made out to. </>
                         : <>Every charge stays together and moves to one payer. </>}
                     <strong>{receipt.receiptNo} keeps its number</strong> — only who it is made out to
                     changes. The money is untouched: the same payments, nothing refunded, and the driver
@@ -435,7 +571,7 @@ export function SplitReceiptModal({ receiptId, onClose, onDone }: {
                     <th className="gecko-num" style={{ width: '10%' }}>Amount</th>
                     <th className="gecko-num" style={{ width: '9%' }}>VAT</th>
                     <th className="gecko-num" style={{ width: '10%' }}>Total</th>
-                    {!reissue && <th style={{ width: '18%' }}>{simple ? 'To another payer' : 'Goes to'}</th>}
+                    {!reissue && !by && <th style={{ width: '18%' }}>{simple ? 'To another payer' : 'Goes to'}</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -451,7 +587,7 @@ export function SplitReceiptModal({ receiptId, onClose, onDone }: {
                         <td className="gecko-num gecko-mono">{m(l.amount)}</td>
                         <td className="gecko-num gecko-mono gecko-cell-meta">{m(l.taxAmount)}</td>
                         <td className="gecko-num gecko-mono gecko-mono-strong">{m(l.amount + l.taxAmount)}</td>
-                        {!reissue && <td>
+                        {!reissue && !by && <td>
                           {simple ? (
                             <input type="checkbox" disabled={busy}
                               aria-label={`Move line ${l.lineNo} to the other payer`}
@@ -479,7 +615,7 @@ export function SplitReceiptModal({ receiptId, onClose, onDone }: {
             </div>
 
             {/* ── the part that stays ────────────────────────────────────── */}
-            {!reissue && <PartBlock
+            {!reissue && !by && <PartBlock
               title={`Stays with ${originalName}`}
               sum={sumOf(stays)} payments={paymentsOf(stays)} currency={currency} busy={busy}
               onPatch={p => patch(STAYS, p)}>
@@ -522,7 +658,7 @@ export function SplitReceiptModal({ receiptId, onClose, onDone }: {
             </PartBlock>}
 
             {/* ── the payers the charges move to ─────────────────────────── */}
-            {(reissue ? [target] : extra).map((p, i) => (
+            {!by && (reissue ? [target] : extra).map((p, i) => (
               <PartBlock key={p.key}
                 title={reissue ? 'Made out to' : extra.length === 1 ? 'Goes to another payer' : `Payer ${i + 2}`}
                 lockedPayments={reissue}
@@ -540,7 +676,7 @@ export function SplitReceiptModal({ receiptId, onClose, onDone }: {
               </PartBlock>
             ))}
 
-            {!reissue && (
+            {!reissue && !by && (
               <div>
                 <button className="gecko-btn gecko-btn-outline gecko-btn-sm" disabled={busy || extra.length >= 5}
                   onClick={() => setExtra(cur => [...cur, newPart()])}>
@@ -550,7 +686,7 @@ export function SplitReceiptModal({ receiptId, onClose, onDone }: {
             )}
 
             {/* ── the money, before and after ────────────────────────────── */}
-            <section className="gecko-card gecko-card-padded gecko-stack-sm">
+            {!by && <section className="gecko-card gecko-card-padded gecko-stack-sm">
               <div className="gecko-stat-label">The drawer must not change</div>
               <table className="gecko-table gecko-table-compact">
                 <thead>
@@ -580,7 +716,7 @@ export function SplitReceiptModal({ receiptId, onClose, onDone }: {
                   <span>The parts do not come to what was taken. Nothing will be sent until they do.</span>
                 </div>
               )}
-            </section>
+            </section>}
 
             <div className="gecko-form-group">
               <label className="gecko-form-label gecko-form-label-required" htmlFor="splitReason">
@@ -601,7 +737,7 @@ export function SplitReceiptModal({ receiptId, onClose, onDone }: {
 }
 
 interface PartSum {
-  net: number; tax: number; total: number; wht: number; nett: number; mayWithhold: boolean; lines: number;
+  net: number; tax: number; total: number; wht: number; rate: number; nett: number; mayWithhold: boolean; lines: number;
 }
 
 /** One payer: who they are, what they take, and how they pay for it. */
@@ -643,11 +779,11 @@ function PartBlock({ title, sum, payments, currency, busy, lockedPayments, child
           <Row label="VAT" value={m(sum.tax)} />
           <Row label="Total" value={m(sum.total)} strong />
           <label className="gecko-split-wht" title={sum.mayWithhold
-            ? 'The customer withholds 3% and remits it themselves'
+            ? `The customer withholds ${sum.rate}% and remits it themselves`
             : `Offered only over ${amount(WITHHOLDING_FLOOR, currency)}`}>
             <input type="checkbox" checked={sum.wht > 0} disabled={busy || !sum.mayWithhold || lockedPayments}
               onChange={e => onPatch({ wht: e.target.checked, whtSet: true })} />
-            <span>Withholding tax (3%)</span>
+            <span>Withholding tax ({sum.rate}%)</span>
           </label>
           {sum.wht > 0 && <Row label="Withheld" value={`− ${m(sum.wht)}`} />}
           <Row label="Nett to take" value={m(sum.nett)} strong />

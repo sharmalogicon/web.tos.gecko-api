@@ -19,8 +19,8 @@ import { apiDownload, saveBlob } from './client';
  * Throws whatever the API threw — an ApiError with its status — so the caller
  * can word a 403 or a 404 in terms of the document it was asking for.
  */
-export async function openPdf(url: string, fallbackName: string): Promise<void> {
-  const { blob, filename } = await apiDownload(url);
+export async function openPdf(url: string, fallbackName: string, body?: unknown): Promise<void> {
+  const { blob, filename } = await apiDownload(url, body);
   const name = filename ?? fallbackName;
   const href = URL.createObjectURL(blob);
   const tab = window.open(href, '_blank', 'noopener');

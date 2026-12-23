@@ -9111,6 +9111,12 @@ label.gecko-toggle.gecko-toggle-sm input:checked ~ .gecko-toggle-track .gecko-to
   white-space: nowrap;
 }
 
+/* The statement row of the sticky bar: its own line, with the note beside the buttons. */
+.gecko-unbilled-statement {
+  flex-basis: 100%;
+  align-items: center;
+}
+
 .gecko-unbilled-actions {
   position: sticky;
   bottom: 0;

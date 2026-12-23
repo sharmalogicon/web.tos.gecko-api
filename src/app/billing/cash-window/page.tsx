@@ -19,7 +19,7 @@ import { DrawerBar } from './DrawerBar';
 import { ShiftReceipts } from './ShiftReceipts';
 import { RECEIPT_DELETED_REMINDER, VoidReceiptModal } from '../_components/VoidReceiptModal';
 import { SplitReceiptModal } from '../_components/SplitReceiptModal';
-import { canChangePayer, printReceiptParts, printedPartsToast } from '@/lib/api/receipts';
+import { canChangePayer, printReceiptsTogether } from '@/lib/api/receipts';
 import { ReceiptView, usePrintReceipt } from './ReceiptView';
 import { formatDate } from '@/lib/format';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
@@ -134,10 +134,13 @@ export default function CashWindowPage() {
    */
   const [payKey, setPayKey] = useState(newIdempotencyKey);
 
-  /** Every part of a split, in order — one tax invoice each, part one first. */
+  /** Every part of a split, in order, in ONE PDF — one tax invoice each, part one first. */
   const printAllParts = async (made: { receiptId: string; receiptNo: string }[]) => {
-    const say = printedPartsToast(await printReceiptParts(made, 'receipt'), 'receipt');
-    if (say) toast.toast(say);
+    try {
+      await printReceiptsTogether(made);
+    } catch (e) {
+      toast.toast({ variant: 'danger', title: 'Receipts not printed', message: e instanceof ApiError ? e.explanation ?? e.title : 'Could not reach the Gecko API.' });
+    }
   };
 
   const orderInput = useRef<HTMLInputElement>(null);
@@ -418,6 +421,7 @@ export default function CashWindowPage() {
       {splittingReceipt && (
         <SplitReceiptModal receiptId={splittingReceipt.receiptId}
           onClose={() => setSplittingReceipt(null)}
+          onSplitBy={() => { setSplittingReceipt(null); loadShift(); }}
           onDone={made => {
             setSplittingReceipt(null);
             // One part is a change of payer in place: same id, same number.

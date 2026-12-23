@@ -60,11 +60,18 @@ export interface CashBillLine {
   source: string | null;
 }
 
-export function cashBillLinesPath(branchId: string, customerCode: string, orderNo?: string): string {
+/**
+ * `departedFrom` / `departedTo` (yyyy-MM-dd, owner 2026-12-23): only the
+ * containers that LEFT the depot in those days. Empty = every open line.
+ */
+export function cashBillLinesPath(branchId: string, customerCode: string, orderNo?: string,
+  departed?: { from?: string; to?: string }): string {
   const p = new URLSearchParams();
   if (branchId) p.set('branchId', branchId);
   p.set('customerCode', customerCode);
   if (orderNo?.trim()) p.set('orderNo', orderNo.trim());
+  if (departed?.from) p.set('departedFrom', departed.from);
+  if (departed?.to) p.set('departedTo', departed.to);
   return `${CASH_BILLS_PATH}/lines?${p.toString()}`;
 }
 
