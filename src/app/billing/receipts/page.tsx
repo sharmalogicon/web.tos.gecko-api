@@ -56,7 +56,7 @@ const DEFAULTS: Record<string, string> = { preset: 'today', status: '' };
 export default function CashReceiptsPage() {
   const router = useRouter();
   const { branch } = useFacility();
-  const { can } = useSession();
+  const { can, permissionsReady } = useSession();
   const branchId = branch?.branchId ?? '';
   const mayView = can(REPORT_PERMISSIONS.receipts);
 
@@ -122,7 +122,7 @@ export default function CashReceiptsPage() {
         </div>
       </div>
 
-      {!mayView && (
+      {permissionsReady && !mayView && (
         <div role="status" className="gecko-alert gecko-alert-warning">
           <Icon name="lock" size={16} />
           <span>Reading receipts needs the charge-view permission. Ask an accounts user to raise it.</span>
@@ -174,7 +174,7 @@ export default function CashReceiptsPage() {
               </tr>
             </thead>
             <tbody>
-              {list.loading && <TableSkeleton columns={9} />}
+              {list.loading && !(permissionsReady && !mayView) && <TableSkeleton columns={9} />}
               {!list.loading && rows.length === 0 && (
                 <tr>
                   <td colSpan={9} className="gecko-cell-bleed">

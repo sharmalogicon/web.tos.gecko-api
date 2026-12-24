@@ -178,9 +178,10 @@ export const MANAGE_USERS = 'admin.user.manage';
 export const MANAGE_ROLES = 'admin.role.manage';
 
 /** May the signed-in person administer users / roles at all? */
-export function useAdminRights(): { users: boolean; roles: boolean } {
-  const { can } = useSession();
-  return { users: can(MANAGE_USERS), roles: can(MANAGE_ROLES) };
+export function useAdminRights(): { users: boolean; roles: boolean; ready: boolean } {
+  const { can, permissionsReady } = useSession();
+  // `ready`: a "not yours" page waits for it, or it flashes at admins on reload.
+  return { users: can(MANAGE_USERS), roles: can(MANAGE_ROLES), ready: permissionsReady };
 }
 
 // ── Paths ──────────────────────────────────────────────────────────────────

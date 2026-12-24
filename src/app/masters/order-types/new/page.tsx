@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Icon } from '@/components/ui/Icon';
 import { useToast } from '@/components/ui/Toast';
 import { useSession } from '@/lib/auth/session';
+import { AccessPending } from '@/components/ui/AccessPending';
 import { ApiError } from '@/lib/api/problem';
 import { useCommercialVocabulary } from '@/lib/api/charge-codes';
 import {
@@ -36,7 +37,7 @@ interface Progress { code: string; rowVersion: string; stepsSaved: boolean }
 export default function NewOrderTypePage() {
   const router = useRouter();
   const { toast } = useToast();
-  const { user } = useSession();
+  const { user, permissionsReady } = useSession();
   const canManage = user?.permissions.includes('mdm.commercial.manage') ?? false;
   const { data: vocabulary, error: vocabularyError } = useOrderTypeVocabulary();
   const { data: commercial, error: commercialError } = useCommercialVocabulary();
@@ -96,6 +97,7 @@ export default function NewOrderTypePage() {
     </nav>
   );
 
+  if (!canManage && !permissionsReady) return <AccessPending />;
   if (!canManage) {
     return (
       <div className="gecko-stack gecko-stack-xl" style={PAGE}>

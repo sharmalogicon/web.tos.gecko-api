@@ -24,7 +24,7 @@ const PAGE: React.CSSProperties = { maxWidth: 'var(--gecko-container-max)', marg
 export default function NewContainerTypePage() {
   const router = useRouter();
   const { toast } = useToast();
-  const { user } = useSession();
+  const { user, permissionsReady } = useSession();
   const canManage = user?.permissions.includes('mdm.equipment.manage') ?? false;
   const { data: vocabulary, error: vocabularyError } = useEquipmentVocabulary();
 
@@ -70,7 +70,8 @@ export default function NewContainerTypePage() {
     return (
       <div className="gecko-stack gecko-stack-xl" style={PAGE}>
         {crumbs}
-        {!canManage
+        {!canManage && !permissionsReady ? <div className="gecko-cell-meta">Loading…</div>
+          : !canManage
           ? <div role="alert" className="gecko-alert gecko-alert-warning">Creating container types needs the mdm.equipment.manage permission (Tenant owner or Ops manager).</div>
           : vocabularyError ? <ErrorBanner error={vocabularyError} />
           : <div className="gecko-cell-meta">Loading…</div>}

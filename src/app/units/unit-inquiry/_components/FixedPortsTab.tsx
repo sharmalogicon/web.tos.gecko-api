@@ -1,5 +1,6 @@
 "use client";
 import React, { useMemo, useState } from 'react';
+import { WhenDenied } from '@/components/ui/AccessPending';
 import { Icon } from '@/components/ui/Icon';
 import { useToast } from '@/components/ui/Toast';
 import { useApiList } from '@/lib/api/use-api';
@@ -34,7 +35,7 @@ export function FixedPortsTab({ registry, registryError, canView, canEdit, onSav
   canEdit: boolean;
   onSaved: () => void;
 }) {
-  if (!canView) return <div className="gecko-cell-meta">You do not have access to the container registry.</div>;
+  if (!canView) return <WhenDenied fallback={<div className="gecko-cell-meta">Loading…</div>}><div className="gecko-cell-meta">You do not have access to the container registry.</div></WhenDenied>;
   if (registryError === 404) {
     return (
       <div className="gecko-alert gecko-alert-info">

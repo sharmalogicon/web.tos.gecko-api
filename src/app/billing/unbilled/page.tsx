@@ -16,6 +16,7 @@ import { useApi, useApiList } from '@/lib/api/use-api';
 import { useServerList } from '@/lib/api/use-server-list';
 import { useFacility } from '@/lib/api/facility';
 import { useSession } from '@/lib/auth/session';
+import { AccessPending } from '@/components/ui/AccessPending';
 import { useMovements } from '@/lib/api/lookups';
 import { useOrderTypeVocabulary } from '@/lib/api/order-types';
 import { formatDate } from '@/lib/format';
@@ -64,7 +65,7 @@ export default function UnbilledOrdersPage_() {
   const router = useRouter();
   const [invoicing, setInvoicing] = useState(false);
   const toast = useToast();
-  const { can } = useSession();
+  const { can, permissionsReady } = useSession();
   const { branch } = useFacility();
   const branchId = branch?.branchId ?? '';
   const mayView = can(CHARGE_PERMISSIONS.view);
@@ -396,6 +397,7 @@ export default function UnbilledOrdersPage_() {
     finally { setReporting(null); }
   }, [applied, branchId]);
 
+  if (!mayView && !permissionsReady) return <AccessPending />;
   if (!mayView) {
     return <div className="gecko-card gecko-card-padded gecko-dash-placeholder">
       You do not have permission to view charges.

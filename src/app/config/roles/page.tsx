@@ -1,5 +1,6 @@
 "use client";
 import React, { useState } from 'react';
+import { AccessPending } from '@/components/ui/AccessPending';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Icon } from '@/components/ui/Icon';
@@ -29,6 +30,7 @@ import { RightsPanel } from './_components/RightsPanel';
  */
 export default function RolesPage() {
   const rights = useAdminRights();
+  if (!rights.roles && !rights.ready) return <AccessPending />;
   if (!rights.roles) {
     return (
       <div className="gecko-stack gecko-stack-lg">

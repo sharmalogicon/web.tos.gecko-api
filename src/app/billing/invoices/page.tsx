@@ -30,6 +30,7 @@ import { useToast } from '@/components/ui/Toast';
 import { useApi } from '@/lib/api/use-api';
 import { useFacility } from '@/lib/api/facility';
 import { useSession } from '@/lib/auth/session';
+import { AccessPending } from '@/components/ui/AccessPending';
 import { saveBlob } from '@/lib/api/client';
 import { openPdf } from '@/lib/api/open-pdf';
 import { ApiError } from '@/lib/api/problem';
@@ -55,7 +56,7 @@ export default function InvoicesPage() {
 
 function Invoices() {
   const { branch } = useFacility();
-  const { user, canAt } = useSession();
+  const { user, canAt, permissionsReady } = useSession();
   const { toast } = useToast();
   const router = useRouter();
   const mayView = (user?.permissions ?? []).includes(INVOICE_PERMISSIONS.view);
@@ -151,6 +152,7 @@ function Invoices() {
     }
   };
 
+  if (!mayView && !permissionsReady) return <AccessPending />;
   if (!mayView) {
     return (
       <div className="gecko-card">

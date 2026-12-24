@@ -55,9 +55,11 @@ interface EquipmentTypeRow { typeCode: string; descriptionEn: string; isActive: 
 const PAGE_SIZE = 50;
 
 export default function ContainerInquiryPage() {
-  const { can } = useSession();
+  const { can, permissionsReady } = useSession();
   const { branch } = useFacility();
   const mayView = can(INQUIRY_PERMISSION);
+  /** Known NOT to hold the right — never merely "the sign-in is still loading". */
+  const denied = permissionsReady && !mayView;
 
   const [filters, setFilters] = useState<Record<string, string>>(() => ({
     ...blankInquiryQuery(), gateInFrom: '', gateInTo: '',
@@ -95,7 +97,10 @@ export default function ContainerInquiryPage() {
   }), [filters, search, branchId]);
 
   const path = mayView && branchId ? inquiryPath(query, page, PAGE_SIZE) : null;
-  const { data, error, loading, reload } = useApi<Paged<InquiryRow>>(path);
+  const { data, error, loading: reading, reload } = useApi<Paged<InquiryRow>>(path);
+  // A null path keeps useApi "loading" for ever; for someone refused that is
+  // an endless skeleton, so it is not loading at all.
+  const loading = reading && !denied;
   const rows = data?.items ?? [];
   const total = data?.totalCount ?? 0;
 
@@ -165,7 +170,7 @@ export default function ContainerInquiryPage() {
         </div>
       </div>
 
-      {!mayView && (
+      {denied && (
         <div role="status" className="gecko-alert gecko-alert-warning">
           <Icon name="lock" size={16} />
           <span>Reading containers needs the gate-view permission at a depot.</span>
@@ -217,7 +222,7 @@ export default function ContainerInquiryPage() {
             </thead>
             <tbody>
               {loading && <TableSkeleton columns={12} />}
-              {!loading && rows.length === 0 && (
+              {!loading && !denied && rows.length === 0 && (
                 <tr><td colSpan={12} className="gecko-cell-bleed">
                   <EmptyState icon="search"
                     title={search || Object.values(filters).some(Boolean) ? 'No box matches' : 'No boxes yet'}

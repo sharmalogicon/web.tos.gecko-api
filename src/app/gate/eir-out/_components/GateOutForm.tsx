@@ -10,6 +10,7 @@ import { apiGet } from '@/lib/api/client';
 import { ApiError } from '@/lib/api/problem';
 import { useFacility } from '@/lib/api/facility';
 import { useSession } from '@/lib/auth/session';
+import { AccessPending } from '@/components/ui/AccessPending';
 import { useConditions } from '@/lib/api/lookups';
 import {
   TOS_PERMISSIONS, preflightPath, shownFindings,
@@ -61,7 +62,7 @@ const NOTHING_WAITING = 'This truck has no box waiting to be released.';
  * that has gone.
  */
 export function GateOutForm() {
-  const { can, canAt } = useSession();
+  const { can, canAt, permissionsReady } = useSession();
   const { branch, branches } = useFacility();
   const router = useRouter();
   const pathname = usePathname();
@@ -383,6 +384,7 @@ export function GateOutForm() {
       No depot is assigned to this account.
     </div>;
   }
+  if (!mayRecord && !permissionsReady) return <AccessPending />;
   if (!mayRecord) {
     return <div className="gecko-card gecko-card-padded gecko-dash-placeholder">
       You do not have permission to record gate moves at this depot.

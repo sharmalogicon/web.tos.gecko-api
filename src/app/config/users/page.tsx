@@ -1,5 +1,6 @@
 "use client";
 import React, { useState } from 'react';
+import { AccessPending } from '@/components/ui/AccessPending';
 import Link from 'next/link';
 import { Icon } from '@/components/ui/Icon';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -30,6 +31,7 @@ import { ResetPasswordDialog } from './_components/ResetPasswordDialog';
  */
 export default function UsersPage() {
   const rights = useAdminRights();
+  if (!rights.users && !rights.ready) return <AccessPending />;
   if (!rights.users) return <NotYours />;
   return <Users />;
 }

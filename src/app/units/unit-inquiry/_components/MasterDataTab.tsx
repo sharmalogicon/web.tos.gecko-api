@@ -1,5 +1,6 @@
 "use client";
 import React, { useMemo, useState } from 'react';
+import { WhenDenied } from '@/components/ui/AccessPending';
 import { Icon } from '@/components/ui/Icon';
 import { Field, FormGrid } from '@/components/ui/FormGrid';
 import { useToast } from '@/components/ui/Toast';
@@ -71,7 +72,7 @@ export function MasterDataTab({
   /** The number changed: the page follows it, because the old one now 404s. */
   onRenumbered: (newContainerNo: string) => void;
 }) {
-  if (!canView) return <div className="gecko-cell-meta">You do not have access to the container registry.</div>;
+  if (!canView) return <WhenDenied fallback={<div className="gecko-cell-meta">Loading…</div>}><div className="gecko-cell-meta">You do not have access to the container registry.</div></WhenDenied>;
   if (registryError === 404) {
     return (
       <div className="gecko-alert gecko-alert-info">

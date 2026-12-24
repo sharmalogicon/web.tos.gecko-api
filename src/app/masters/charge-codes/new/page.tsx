@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Icon } from '@/components/ui/Icon';
 import { useToast } from '@/components/ui/Toast';
 import { useSession } from '@/lib/auth/session';
+import { AccessPending } from '@/components/ui/AccessPending';
 import { ApiError } from '@/lib/api/problem';
 import { createChargeCode, replaceVariants, useCommercialVocabulary } from '@/lib/api/charge-codes';
 import { ChargeCodeForm, EMPTY_CHARGE, chargeErrors, requestFromCharge, type ChargeFormValue } from '../_components/ChargeCodeForm';
@@ -26,7 +27,7 @@ const PAGE: React.CSSProperties = { maxWidth: 'var(--gecko-container-max)', marg
 export default function NewChargeCodePage() {
   const router = useRouter();
   const { toast } = useToast();
-  const { user } = useSession();
+  const { user, permissionsReady } = useSession();
   const canManage = user?.permissions.includes('mdm.commercial.manage') ?? false;
   const { data: vocabulary, error: vocabularyError } = useCommercialVocabulary();
 
@@ -77,6 +78,7 @@ export default function NewChargeCodePage() {
     </nav>
   );
 
+  if (!canManage && !permissionsReady) return <AccessPending />;
   if (!canManage) {
     return (
       <div className="gecko-stack gecko-stack-xl" style={PAGE}>

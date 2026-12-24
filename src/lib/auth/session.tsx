@@ -29,6 +29,13 @@ interface SessionValue {
    * may read data from here on, alongside the profile rather than after it.
    */
   tokenReady: boolean;
+  /**
+   * True once the answer to `can()` is KNOWN: the profile is in, or there is
+   * no profile to wait for (signed out, API not reachable). While it is false
+   * `can()` still says no — nothing unlocks early — but a screen must not tell
+   * anyone they LACK a right yet (KORAKIT 2026-12-24). See AccessPending.
+   */
+  permissionsReady: boolean;
   user: Me | null;
   signIn: (email: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
@@ -186,6 +193,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo<SessionValue>(() => ({
     status,
     tokenReady,
+    permissionsReady: status === "authenticated" ? user !== null : status !== "loading",
     user,
     signIn,
     signOut,

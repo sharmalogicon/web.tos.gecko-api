@@ -74,7 +74,7 @@ function CashBill() {
     [chargesParam]);
 
   const { toast } = useToast();
-  const { user } = useSession();
+  const { user, permissionsReady } = useSession();
   const { branch } = useFacility();
   const branchId = branch?.branchId ?? '';
   const mayCollect = (user?.permissions ?? []).includes(CASH_BILL_PERMISSION);
@@ -186,7 +186,7 @@ function CashBill() {
     && selected.length > 0 && totals.nett > 0 && balanced && !missingRef && !saving,
   );
 
-  const why = !mayCollect ? 'Taking money needs the cash-collect permission.'
+  const why = !mayCollect ? (permissionsReady ? 'Taking money needs the cash-collect permission.' : '')
     : !customerCode ? 'Choose the customer.'
     : selected.length === 0 ? 'Tick the charges to bill.'
     : !payer?.name.trim() ? 'The receipt needs a name to be made out to.'
@@ -332,7 +332,7 @@ function CashBill() {
         </div>
       </div>
 
-      {!mayCollect && (
+      {permissionsReady && !mayCollect && (
         <div role="status" className="gecko-alert gecko-alert-warning">
           <Icon name="lock" size={16} />
           <span>

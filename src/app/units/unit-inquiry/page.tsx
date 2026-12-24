@@ -1,5 +1,6 @@
 "use client";
 import React, { Suspense, useState } from 'react';
+import { WhenDenied } from '@/components/ui/AccessPending';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Icon } from '@/components/ui/Icon';
@@ -568,7 +569,7 @@ function NowTab({ current, last, yard, registry, registryError, canRegistry }: {
           )}
         </div>
 
-        {!canRegistry ? <div className="gecko-cell-meta">You do not have access to the container registry.</div>
+        {!canRegistry ? <WhenDenied fallback={<div className="gecko-cell-meta">Loading…</div>}><div className="gecko-cell-meta">You do not have access to the container registry.</div></WhenDenied>
           : registryError === 404 ? (
             <EmptyState icon="database" title="Not in the registry"
               description="The box has been handled at the gate without a master-data record — normal for another line's equipment." />
@@ -804,7 +805,7 @@ function HoldsTab({ now, released }: { now: ContainerHolds['holds']; released: H
 }
 
 function BookingsTab({ story, canBookings }: { story: ContainerStory; canBookings: boolean }) {
-  if (!canBookings) return <div className="gecko-cell-meta">You do not have access to bookings.</div>;
+  if (!canBookings) return <WhenDenied fallback={<div className="gecko-cell-meta">Loading…</div>}><div className="gecko-cell-meta">You do not have access to bookings.</div></WhenDenied>;
   if (story.bookings.length === 0) return <EmptyState icon="clipboardList" title="No bookings" description="The box is not on a booking at your depots." />;
   const current = new Set(story.visits.map(v => v.currentBookingContainerId).filter(Boolean));
   return (

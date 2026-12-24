@@ -30,6 +30,7 @@ import { Icon } from '@/components/ui/Icon';
 import { Modal } from '@/components/ui/Modal';
 import { useToast } from '@/components/ui/Toast';
 import { useSession } from '@/lib/auth/session';
+import { AccessPending } from '@/components/ui/AccessPending';
 import { useFacility } from '@/lib/api/facility';
 import { ApiError } from '@/lib/api/problem';
 import { PartyPicker } from '@/components/ui/PartyPicker';
@@ -77,7 +78,7 @@ const STATUS_TONE: Record<string, string> = {
 
 export default function MultiCustomerTariffPage() {
   const { toast } = useToast();
-  const { can } = useSession();
+  const { can, permissionsReady } = useSession();
   const { branch } = useFacility();
   const branchId = branch?.branchId ?? '';
 
@@ -164,6 +165,7 @@ export default function MultiCustomerTariffPage() {
   /** The date cannot be in the past; the API refuses it and so does the field. */
   const fromInPast = useMemo(() => effectiveFrom < todayLocal(), [effectiveFrom]);
 
+  if (!mayImport && !permissionsReady) return <AccessPending />;
   if (!mayImport) {
     return (
       <div className="gecko-stack gecko-mc-page">
@@ -394,7 +396,7 @@ export default function MultiCustomerTariffPage() {
 
             {!settled && (
               <div className="gecko-row gecko-row-right gecko-gap-2">
-                {!mayApprove && (
+                {permissionsReady && !mayApprove && (
                   <span className="gecko-cell-meta gecko-flex-1">
                     Confirming makes prices live, which needs the <strong>revenue.tariff.approve</strong> right.
                     Someone who has it can confirm this batch.

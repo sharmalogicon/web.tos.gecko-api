@@ -7,6 +7,7 @@ import { apiGet } from '@/lib/api/client';
 import { ApiError } from '@/lib/api/problem';
 import { useFacility } from '@/lib/api/facility';
 import { useSession } from '@/lib/auth/session';
+import { AccessPending } from '@/components/ui/AccessPending';
 import {
   TOS_PERMISSIONS, preflightPath,
   type GateFinding, type GatePreflight,
@@ -104,7 +105,7 @@ function canQuote(m: MoveDraft, walkInTypes: Parameters<typeof walkInOrderTypeFo
 }
 
 export default function GateInPage() {
-  const { can } = useSession();
+  const { can, permissionsReady } = useSession();
   const { branch } = useFacility();
   const toast = useToast();
   const branchId = branch?.branchId ?? '';
@@ -862,6 +863,7 @@ export default function GateInPage() {
       No depot is assigned to this account, so a gate move cannot be recorded.
     </div>;
   }
+  if (!mayRecord && !permissionsReady) return <AccessPending />;
   if (!mayRecord) {
     return <div className="gecko-card gecko-card-padded gecko-dash-placeholder">
       You do not have permission to record gate moves at this depot.

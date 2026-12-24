@@ -64,7 +64,7 @@ function normalise(value: string): string {
 }
 
 export default function GateInPage() {
-  const { can } = useSession();
+  const { can, permissionsReady } = useSession();
   const { branch } = useFacility();
   const toast = useToast();
   const branchId = branch?.branchId ?? null;
@@ -296,7 +296,7 @@ export default function GateInPage() {
         </div>
       )}
 
-      {!mayRecord && branchId && (
+      {permissionsReady && !mayRecord && branchId && (
         <div className="gecko-card gecko-card-padded gecko-dash-placeholder">
           You do not have permission to record gate moves at this depot.
         </div>

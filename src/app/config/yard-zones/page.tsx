@@ -111,7 +111,7 @@ const clock = (d: Date) => d.toLocaleTimeString('en-GB', { hour: '2-digit', minu
 export default function YardZonesPage() {
   const { branch, yards, yard: headerYard } = useFacility();
   const { mapEnabled, loading: settingsLoading, denied } = useYardSettings();
-  const { canAt } = useSession();
+  const { canAt, permissionsReady } = useSession();
   const { toast } = useToast();
   const canManage = canAt('mdm.org.manage', branch?.branchId);
 
@@ -386,7 +386,7 @@ export default function YardZonesPage() {
             <span className="gecko-pill gecko-pill-primary">
               {summary.blocks} {summary.blocks === 1 ? 'block' : 'blocks'} · {summary.slots} slots
             </span>
-            {!canManage && <span className="gecko-pill gecko-pill-neutral">read-only</span>}
+            {permissionsReady && !canManage && <span className="gecko-pill gecko-pill-neutral">read-only</span>}
           </div>
           <p className="gecko-page-subtitle">
             Visual layout — {yard ? `${yard.yardCode} · ${yard.nameEn}` : 'pick a yard'}
@@ -445,7 +445,7 @@ export default function YardZonesPage() {
       </div>
 
       <div className="gecko-cell-meta gecko-yard-footnote">
-        {canManage
+        {canManage || !permissionsReady
           ? <>Click a preset to add a block · drag a block to position it · click to select &amp; edit · every change is saved on the server for this depot</>
           : <>Changing the layout needs the depot&apos;s master-data right (mdm.org.manage). Everything here is read-only for you.</>}
       </div>
