@@ -5,6 +5,7 @@ import { Modal } from '@/components/ui/Modal';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
 import { ApiError } from '@/lib/api/problem';
 import { amount } from '@/lib/api/charges';
+import { lineMoney } from '@/lib/api/line-money';
 import { formatContainerNo } from '@/lib/api/tos';
 import {
   addStatementVas, canAddOutcome, removeStatementVas, statementVasAddedText,
@@ -124,10 +125,14 @@ export function StatementVasModal({ menu, onClose, onChanged, onlyBoxIds }: {
     if (o.priceKeyed) {
       const { rate } = keyedOf(o);
       if (rate === null) return null;
-      return round2((q ?? b?.quantity ?? o.defaultQty ?? 1) * rate * (1 + (o.taxRatePct ?? 0) / 100));
+      // The server's whole-baht rule, never VAT to the satang (2026-12-22).
+      return lineMoney((q ?? b?.quantity ?? o.defaultQty ?? 1) * rate, o.taxRatePct ?? 0).total;
     }
     if (!b || b.total === null) return null;
-    return q !== null && b.quantity ? (b.total / b.quantity) * q : b.total;
+    if (q === null || !b.quantity) return b.total;
+    // A scaled estimate can land on satang; a line with VAT bills whole baht.
+    const scaled = (b.total / b.quantity) * q;
+    return (b.taxAmount ?? 0) !== 0 && scaled >= 1 ? Math.round(Number(scaled.toFixed(4))) : round2(scaled);
   };
 
   type Pick = { o: StatementVasOption; boxes: StatementVasBox[]; onBooking: boolean };
