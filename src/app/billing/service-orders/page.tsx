@@ -21,10 +21,12 @@ import { useApiList } from '@/lib/api/use-api';
 import { useServerList } from '@/lib/api/use-server-list';
 import { saveBlob } from '@/lib/api/client';
 import { useSession } from '@/lib/auth/session';
+import { RIGHTS } from '@/lib/auth/rights';
+import { AccessPending } from '@/components/ui/AccessPending';
 import { formatContainerNo, formatDateTime } from '@/lib/api/tos';
 import { dayBound } from '@/lib/api/reefer';
 import {
-  amount, CHARGES_PATH, CHARGE_PERMISSIONS, CHARGE_SOURCE, CHARGE_STATUS, payerLabel,
+  amount, CHARGES_PATH, CHARGE_SOURCE, CHARGE_STATUS, payerLabel,
   type Charge, type ChargeSource, type ChargeStatus,
 } from '@/lib/api/charges';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
@@ -32,7 +34,7 @@ import { ErrorBanner } from '@/components/ui/ErrorBanner';
 interface Branch { branchId: string; branchCode: string; displayName: string }
 
 export default function ServiceOrdersPage() {
-  const { branchesFor } = useSession();
+  const { branchesFor, can, canAt, permissionsReady } = useSession();
   const [branchId, setBranchId] = useState('');
   const [status, setStatus] = useState<'' | ChargeStatus>('');
   const [source, setSource] = useState<'' | ChargeSource>('');
@@ -40,13 +42,18 @@ export default function ServiceOrdersPage() {
   const [toDay, setToDay] = useState('');
 
   const { data: branchRows } = useApiList<Branch>('/api/branches?pageSize=100');
-  const mine = new Set(branchesFor(CHARGE_PERMISSIONS.view));
+  const mine = new Set(branchesFor(RIGHTS.charge.view));
   const depots = (branchRows ?? []).filter(b => mine.size === 0 || mine.has(b.branchId));
   const branchCode = new Map((branchRows ?? []).map(b => [b.branchId, b.branchCode]));
 
+  // One right per button (src/lib/auth/rights.ts). The screen's view right is
+  // screen only; the API reads the lines on revenue.charge.view.
+  const mayView = can(RIGHTS.unbilled.view);
+  const mayExport = branchId ? canAt(RIGHTS.unbilled.export, branchId) : can(RIGHTS.unbilled.export);
+
   const list = useServerList<Charge>(CHARGES_PATH, {
     branchId, status, source, from: dayBound(fromDay, false), to: dayBound(toDay, true),
-  }, 'lines');
+  }, 'lines', mayView);
   const rows = list.rows ?? [];
   const filtered = !!(list.search.trim() || branchId || status || source || fromDay || toDay);
 
@@ -69,6 +76,13 @@ export default function ServiceOrdersPage() {
     return acc;
   }, {});
 
+  if (!mayView && !permissionsReady) return <AccessPending />;
+  if (!mayView) {
+    return <div className="gecko-card gecko-card-padded gecko-dash-placeholder">
+      You do not have permission to view charges.
+    </div>;
+  }
+
   return (
     <div className="gecko-stack gecko-stack-xl" style={{ maxWidth: 'var(--gecko-container-max)', margin: '0 auto', paddingBottom: 40 }}>
 
@@ -85,9 +99,11 @@ export default function ServiceOrdersPage() {
           </div>
         </div>
         <div className="gecko-toolbar">
-          <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={exportCsv} disabled={rows.length === 0}>
-            <Icon name="download" size={14} /> Export page
-          </button>
+          {mayExport && (
+            <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={exportCsv} disabled={rows.length === 0}>
+              <Icon name="download" size={14} /> Export page
+            </button>
+          )}
           <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={list.reload}>
             <Icon name="refreshCcw" size={14} /> Refresh
           </button>

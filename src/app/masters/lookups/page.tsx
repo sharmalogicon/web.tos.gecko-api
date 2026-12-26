@@ -1,6 +1,9 @@
 "use client";
 import React, { useState } from 'react';
 import { Icon } from '@/components/ui/Icon';
+import { AccessPending } from '@/components/ui/AccessPending';
+import { RIGHTS } from '@/lib/auth/rights';
+import { useSession } from '@/lib/auth/session';
 import { CodeListsTab } from './_components/CodeListsTab';
 import { MappingsTab } from './_components/MappingsTab';
 import { ComponentsTab, DamageCodesTab, DamageLocationsTab, RepairCodesTab } from './_components/SurveyTabs';
@@ -21,23 +24,32 @@ import { ConditionsTab, GradesTab, MovementsTab, ServiceTypesTab, TaxCodesTab } 
 
 type TabId = 'grades' | 'conditions' | 'movements' | 'services' | 'tax' | 'damage' | 'repair' | 'locations' | 'components' | 'codes' | 'mappings';
 
-const TABS: { id: TabId; label: string; icon: string; render: () => React.ReactNode }[] = [
-  { id: 'grades', label: 'Grades', icon: 'box', render: () => <GradesTab /> },
-  { id: 'conditions', label: 'Conditions', icon: 'tool', render: () => <ConditionsTab /> },
-  { id: 'movements', label: 'Movements', icon: 'transferH', render: () => <MovementsTab /> },
-  { id: 'services', label: 'Service types', icon: 'layers', render: () => <ServiceTypesTab /> },
-  { id: 'tax', label: 'Tax codes', icon: 'percent', render: () => <TaxCodesTab /> },
-  { id: 'damage', label: 'Damage codes', icon: 'warning', render: () => <DamageCodesTab /> },
-  { id: 'repair', label: 'Repair codes', icon: 'tool', render: () => <RepairCodesTab /> },
-  { id: 'locations', label: 'Damage locations', icon: 'mapPin', render: () => <DamageLocationsTab /> },
-  { id: 'components', label: 'Components', icon: 'layers', render: () => <ComponentsTab /> },
-  { id: 'codes', label: 'Code lists', icon: 'database', render: () => <CodeListsTab /> },
-  { id: 'mappings', label: 'Mappings', icon: 'copy', render: () => <MappingsTab /> },
+/**
+ * `view`: the right a tab is shown on (one right per button) — grades,
+ * conditions and survey on mdm.equipment_code.view, code lists and mappings on
+ * mdm.reference.view. Movements, service types and tax codes have no view right
+ * of their own (they stay on mdm.commercial.manage to change) and always show.
+ */
+const TABS: { id: TabId; label: string; icon: string; view: string | null; render: () => React.ReactNode }[] = [
+  { id: 'grades', label: 'Grades', icon: 'box', view: RIGHTS.equipmentCode.view, render: () => <GradesTab /> },
+  { id: 'conditions', label: 'Conditions', icon: 'tool', view: RIGHTS.equipmentCode.view, render: () => <ConditionsTab /> },
+  { id: 'movements', label: 'Movements', icon: 'transferH', view: null, render: () => <MovementsTab /> },
+  { id: 'services', label: 'Service types', icon: 'layers', view: null, render: () => <ServiceTypesTab /> },
+  { id: 'tax', label: 'Tax codes', icon: 'percent', view: null, render: () => <TaxCodesTab /> },
+  { id: 'damage', label: 'Damage codes', icon: 'warning', view: RIGHTS.equipmentCode.view, render: () => <DamageCodesTab /> },
+  { id: 'repair', label: 'Repair codes', icon: 'tool', view: RIGHTS.equipmentCode.view, render: () => <RepairCodesTab /> },
+  { id: 'locations', label: 'Damage locations', icon: 'mapPin', view: RIGHTS.equipmentCode.view, render: () => <DamageLocationsTab /> },
+  { id: 'components', label: 'Components', icon: 'layers', view: RIGHTS.equipmentCode.view, render: () => <ComponentsTab /> },
+  { id: 'codes', label: 'Code lists', icon: 'database', view: RIGHTS.reference.view, render: () => <CodeListsTab /> },
+  { id: 'mappings', label: 'Mappings', icon: 'copy', view: RIGHTS.reference.view, render: () => <MappingsTab /> },
 ];
 
 export default function LookupsPage() {
+  const { can, permissionsReady } = useSession();
   const [tab, setTab] = useState<TabId>('grades');
-  const current = TABS.find(t => t.id === tab)!;
+  const tabs = TABS.filter(t => t.view === null || can(t.view));
+  // A tab the user cannot view falls back to the first one they can.
+  const current = tabs.find(t => t.id === tab) ?? tabs[0];
 
   return (
     <div className="gecko-stack gecko-stack-xl" style={{ maxWidth: 'var(--gecko-container-max)', margin: '0 auto' }}>
@@ -51,7 +63,7 @@ export default function LookupsPage() {
       </div>
 
       <div className="gecko-tabs" role="tablist">
-        {TABS.map(t => (
+        {tabs.map(t => (
           <button key={t.id} role="tab" aria-selected={tab === t.id} className={`gecko-tab ${tab === t.id ? 'gecko-tab-active' : ''}`} onClick={() => setTab(t.id)}>
             <Icon name={t.icon} size={13} /> {t.label}
           </button>
@@ -59,7 +71,9 @@ export default function LookupsPage() {
       </div>
 
       {/* keyed: each tab mounts fresh, so an edit in progress never leaks into another master */}
-      <div key={current.id} role="tabpanel">{current.render()}</div>
+      {permissionsReady
+        ? <div key={current.id} role="tabpanel">{current.render()}</div>
+        : <AccessPending />}
     </div>
   );
 }

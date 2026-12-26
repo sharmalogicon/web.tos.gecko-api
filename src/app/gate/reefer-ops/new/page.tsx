@@ -9,7 +9,8 @@
  * already plugged in). The set point is prefilled from the booking line, else
  * from what the gate read off the display.
  *
- * The candidates need tos.reefer.manage: a 403 there means this user cannot plug in.
+ * Plugging in needs `tos.reefer.plug_in` at the box's depot; the candidates
+ * answer 403 to someone without it, and the form is not offered to them either.
  */
 
 import React, { useEffect, useState } from 'react';
@@ -45,7 +46,7 @@ function useDebounced<T>(value: T, ms = 300): T {
 export default function PlugInReeferPage() {
   const router = useRouter();
   const { toast } = useToast();
-  const { branchesFor } = useSession();
+  const { branchesFor, can, permissionsReady } = useSession();
 
   const [branchId, setBranchId] = useState('');
   const [containerInput, setContainerInput] = useState('');
@@ -59,13 +60,14 @@ export default function PlugInReeferPage() {
   const [failure, setFailure] = useState<ApiError | null>(null);
 
   const { data: branchRows } = useApiList<Branch>('/api/branches?pageSize=100');
-  const mine = new Set(branchesFor(REEFER_PERMISSIONS.manage));
+  const mine = new Set(branchesFor(REEFER_PERMISSIONS.plugIn));
   const depots = (branchRows ?? []).filter(b => mine.size === 0 || mine.has(b.branchId));
 
   const search = useDebounced(picked ? '' : containerInput);
   const candidates = useApi<Paged<ReeferCandidate> | ReeferCandidate[]>(candidatesPath(branchId, search));
   const rows = candidateRows(candidates.data) ?? [];
-  const forbidden = candidates.error?.status === 403;
+  // Known not to hold plug-in anywhere (never while the sign-in is loading), or the API said so.
+  const forbidden = (permissionsReady && !can(REEFER_PERMISSIONS.plugIn)) || candidates.error?.status === 403;
 
   const box = containerInput.trim().toUpperCase();
   const containerValid = ISO_CONTAINER_RE.test(box);
@@ -137,7 +139,7 @@ export default function PlugInReeferPage() {
           <Icon name="alertCircle" size={18} />
           <div>
             <div style={{ fontWeight: 600 }}>You cannot plug reefers in</div>
-            <div>Plugging in needs {REEFER_PERMISSIONS.manage} at the depot the box stands in.</div>
+            <div>Plugging in needs the plug-in right at the depot the box stands in.</div>
           </div>
         </div>
       ) : (

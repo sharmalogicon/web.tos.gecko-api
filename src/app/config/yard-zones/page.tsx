@@ -6,6 +6,7 @@ import { PartyPicker } from '@/components/ui/PartyPicker';
 import { useToast } from '@/components/ui/Toast';
 import { useFacility } from '@/lib/api/facility';
 import { useSession } from '@/lib/auth/session';
+import { READ_ONLY_NOTE, RIGHTS } from '@/lib/auth/rights';
 import { useApi } from '@/lib/api/use-api';
 import { rememberAnswer } from '@/lib/api/api-cache';
 import { ApiError } from '@/lib/api/problem';
@@ -45,8 +46,10 @@ import { ErrorBanner } from '@/components/ui/ErrorBanner';
  * server will accept, and it means a save costs one round trip, not two.
  * `reload()` is for the one case where our copy is known to be wrong: a 409.
  *
- * Changing anything needs `mdm.org.manage` AT THIS DEPOT. Without it the canvas
- * still draws — a clerk may need to see where a block is — and nothing moves.
+ * One right per button, AT THIS DEPOT (every change saves at once): a new block
+ * and its slots need mdm.yard.create + .save, moving or editing one .edit +
+ * .save, removing one .delete. Without them the canvas still draws — a clerk
+ * may need to see where a block is — and nothing moves.
  */
 
 interface Preset {
@@ -113,7 +116,15 @@ export default function YardZonesPage() {
   const { mapEnabled, loading: settingsLoading, denied } = useYardSettings();
   const { canAt, permissionsReady } = useSession();
   const { toast } = useToast();
-  const canManage = canAt('mdm.org.manage', branch?.branchId);
+  const R = RIGHTS.yardLayout;
+  const at = branch?.branchId;
+  const canSave = canAt(R.save, at);
+  /** Every change saves at once, so moving / editing a block is .edit AND .save. */
+  const canManage = canAt(R.edit, at) && canSave;
+  /** A new block, and generating its slots: .create AND .save. */
+  const canCreate = canAt(R.create, at) && canSave;
+  const canDelete = canAt(R.delete, at);
+  const readOnly = !canManage && !canCreate && !canDelete;
 
   // ── which yard ───────────────────────────────────────────────────────────
   // A yard belongs to one depot, so switching depot drops the pick (adjusted
@@ -386,7 +397,7 @@ export default function YardZonesPage() {
             <span className="gecko-pill gecko-pill-primary">
               {summary.blocks} {summary.blocks === 1 ? 'block' : 'blocks'} · {summary.slots} slots
             </span>
-            {permissionsReady && !canManage && <span className="gecko-pill gecko-pill-neutral">read-only</span>}
+            {permissionsReady && readOnly && <span className="gecko-pill gecko-pill-neutral">read-only</span>}
           </div>
           <p className="gecko-page-subtitle">
             Visual layout — {yard ? `${yard.yardCode} · ${yard.nameEn}` : 'pick a yard'}
@@ -417,7 +428,7 @@ export default function YardZonesPage() {
 
       <div className="gecko-yard-workspace">
         <div className="gecko-stack gecko-stack-md">
-          <BlockPalette presets={PRESETS} onAdd={addPreset} canManage={canManage} />
+          <BlockPalette presets={PRESETS} onAdd={addPreset} canManage={canCreate} />
           <UnplacedTray blocks={unplaced} canManage={canManage} onSelect={setSelectedId} />
         </div>
         <Canvas
@@ -434,6 +445,8 @@ export default function YardZonesPage() {
           block={selected}
           error={blockError}
           canManage={canManage}
+          canCreate={canCreate}
+          canDelete={canDelete}
           needsSlots={selected ? resized.has(selected.yardBlockId) : false}
           reeferPlugs={selected ? plugsOf(selected.yardBlockId) : null}
           summary={summary}
@@ -445,9 +458,11 @@ export default function YardZonesPage() {
       </div>
 
       <div className="gecko-cell-meta gecko-yard-footnote">
-        {canManage || !permissionsReady
+        {!readOnly || !permissionsReady
           ? <>Click a preset to add a block · drag a block to position it · click to select &amp; edit · every change is saved on the server for this depot</>
-          : <>Changing the layout needs the depot&apos;s master-data right (mdm.org.manage). Everything here is read-only for you.</>}
+          : canAt(R.edit, at)
+            ? <>{READ_ONLY_NOTE}</>
+            : <>Changing the layout needs the depot&apos;s yard rights (mdm.yard.*). Everything here is read-only for you.</>}
       </div>
     </div>
   );
@@ -821,10 +836,15 @@ function typeRule(type: BlockType | null): string {
  * would answer 409 — and "409 Conflict" in the middle of typing a block code
  * is a lie about what happened.
  */
-function PropertiesPanel({ block, error, canManage, needsSlots, reeferPlugs, summary, onPatch, onPlace, onGenerate, onRemove }: {
+function PropertiesPanel({ block, error, canManage, canCreate, canDelete, needsSlots, reeferPlugs, summary, onPatch, onPlace, onGenerate, onRemove }: {
   block: YardBlock | null;
   error: ApiError | null;
+  /** mdm.yard.edit + .save: change the block. */
   canManage: boolean;
+  /** mdm.yard.create + .save: generate its slots. */
+  canCreate: boolean;
+  /** mdm.yard.delete: remove it. */
+  canDelete: boolean;
   needsSlots: boolean;
   /** From the live map; null when it has not been read (or may not be). */
   reeferPlugs: number | null;
@@ -887,7 +907,7 @@ function PropertiesPanel({ block, error, canManage, needsSlots, reeferPlugs, sum
             {block.blockCode}
           </div>
         </div>
-        {canManage && (
+        {canDelete && (
           <button className="gecko-btn gecko-btn-ghost gecko-btn-sm gecko-btn-danger-text" onClick={() => onRemove(block)}>
             <Icon name="trash" size={13} />Remove
           </button>
@@ -943,7 +963,7 @@ function PropertiesPanel({ block, error, canManage, needsSlots, reeferPlugs, sum
             {reeferPlugs ?? (block.isReeferBlock ? 'on every slot' : '—')}
           </span>
         </div>
-        {canManage && (
+        {canCreate && (
           <>
             <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={() => onGenerate(block)}
               disabled={!canGenerate}

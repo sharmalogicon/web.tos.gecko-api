@@ -8,10 +8,12 @@
  * from / to are DEPOT days (yyyy-MM-dd), both inclusive, at most 366 of them.
  * Gate moves need tos.gate.view at the depot; receipts need revenue.charge.view.
  */
+import { RIGHTS } from '../auth/rights';
 
 export const REPORT_PERMISSIONS = {
-  gateMoves: 'tos.gate.view',
-  receipts: 'revenue.charge.view',
+  gateMoves: RIGHTS.gate.view,
+  /** Screen only (the API checks revenue.charge.view); one right per button, src/lib/auth/rights.ts. */
+  receipts: RIGHTS.receipt.view,
 } as const;
 
 export const GATE_MOVES_PATH = '/api/tos/reports/gate-moves';

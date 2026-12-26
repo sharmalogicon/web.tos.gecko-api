@@ -12,6 +12,8 @@ import {
   type LineMovement, type MonthlyMoves, type RecentMove,
 } from '@/lib/api/dashboard';
 import { ApiError } from '@/lib/api/problem';
+import { RIGHTS } from '@/lib/auth/rights';
+import { ScreenAccessBlock, useScreenAccess } from '@/components/yard/ScreenAccess';
 
 /**
  * OPERATIONS OVERVIEW — live against /api/tos/dashboard/overview.
@@ -287,7 +289,9 @@ function MoveStatus({ status }: { status: RecentMove['status'] }) {
 
 export default function DashboardOverviewPage() {
   const { branch, loading: facilityLoading } = useFacility();
-  const { data, error, loading, reload } = useOverviewDashboard(branch?.branchId ?? null);
+  /** The dashboard's own view right (screen only: the API does not check it). */
+  const access = useScreenAccess(RIGHTS.dashboardView);
+  const { data, error, loading, reload } = useOverviewDashboard(access === 'yes' ? branch?.branchId ?? null : null);
 
   const busy = loading || facilityLoading;
   const noDepot = !facilityLoading && !branch;
@@ -299,6 +303,8 @@ export default function DashboardOverviewPage() {
     { label: 'EIR-Out', sublabel: 'DELIVERIES', trend: kpis?.eirOut ?? { today: 0, previousDay: 0, last8Days: [] }, icon: 'arrowUp', accent: 'accent' },
     { label: 'EIR-In', sublabel: 'RECEIPTS', trend: kpis?.eirIn ?? { today: 0, previousDay: 0, last8Days: [] }, icon: 'arrowDown', accent: 'info' },
   ];
+
+  if (access !== 'yes') return <ScreenAccessBlock state={access} screen="the Operations Overview" />;
 
   return (
     <div className="gecko-stack gecko-dash-page">

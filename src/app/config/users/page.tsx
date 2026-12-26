@@ -25,9 +25,11 @@ import { ResetPasswordDialog } from './_components/ResetPasswordDialog';
  * worse than showing nothing: an administrator who believes it has no idea who
  * can actually open the gate.
  *
- * The screen is behind `admin.user.manage`, which is a right the API itself
+ * The screen is behind `admin.user.view`, which is a right the API itself
  * enforces — a user without it is answered 403 by `/api/users`, so the page
- * says so plainly rather than painting an empty table.
+ * says so plainly rather than painting an empty table. Every button asks for
+ * its own right as well (one right per button), and all of them also need
+ * admin.user.view — `useAdminRights().user` already folds that in.
  */
 export default function UsersPage() {
   const rights = useAdminRights();
@@ -49,7 +51,7 @@ function NotYours() {
       <EmptyState
         icon="lock"
         title="This is not yours to open"
-        description="Managing users needs the “Invite, edit and remove users” right. Ask a tenant administrator for it."
+        description="Opening users needs the “Users: View” right. Ask a tenant administrator for it."
       />
     </div>
   );
@@ -62,6 +64,7 @@ const STATUS_FILTERS = [
 ];
 
 function Users() {
+  const { user: can } = useAdminRights();
   const facility = useFacility();
   const { roles } = useRoles();
   const [status, setStatus] = useState('');
@@ -88,13 +91,18 @@ function Users() {
           <Link href="/config/roles" className="gecko-btn gecko-btn-outline gecko-btn-sm">
             <Icon name="shieldCheck" size={14} /> Roles &amp; rights
           </Link>
-          <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={() => setInviting(true)}>
-            <Icon name="send" size={14} /> Invite user
-          </button>
-          {/* With a password, active at once — no e-mail (owner 2026-12-18). */}
-          <button className="gecko-btn gecko-btn-primary gecko-btn-sm" onClick={() => setCreating(true)}>
-            <Icon name="plus" size={14} /> New user
-          </button>
+          {/* Sending an invitation: admin.user.create (the API asks for nothing more). */}
+          {can.create && (
+            <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={() => setInviting(true)}>
+              <Icon name="send" size={14} /> Invite user
+            </button>
+          )}
+          {/* With a password, active at once — no e-mail (owner 2026-12-18). New = .create AND .save. */}
+          {can.create && can.save && (
+            <button className="gecko-btn gecko-btn-primary gecko-btn-sm" onClick={() => setCreating(true)}>
+              <Icon name="plus" size={14} /> New user
+            </button>
+          )}
         </div>
       </div>
 
@@ -186,14 +194,18 @@ function Users() {
                     {/* The row opens the drawer; these must not, or the dialog
                         opens behind it. */}
                     <div className="gecko-row gecko-row-right" onClick={e => e.stopPropagation()}>
-                      <button className="gecko-btn gecko-btn-ghost gecko-btn-sm gecko-btn-icon"
-                        title="Reset password" onClick={() => setResetting(u)}>
-                        <Icon name="key" size={14} />
-                      </button>
-                      <button className="gecko-btn gecko-btn-ghost gecko-btn-sm gecko-btn-icon"
-                        title="Edit user" onClick={() => setOpen(u)}>
-                        <Icon name="edit" size={14} />
-                      </button>
+                      {can.resetPassword && (
+                        <button className="gecko-btn gecko-btn-ghost gecko-btn-sm gecko-btn-icon"
+                          title="Reset password" onClick={() => setResetting(u)}>
+                          <Icon name="key" size={14} />
+                        </button>
+                      )}
+                      {can.edit && (
+                        <button className="gecko-btn gecko-btn-ghost gecko-btn-sm gecko-btn-icon"
+                          title="Edit user" onClick={() => setOpen(u)}>
+                          <Icon name="edit" size={14} />
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>

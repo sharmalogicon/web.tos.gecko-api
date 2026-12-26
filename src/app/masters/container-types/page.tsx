@@ -6,6 +6,7 @@ import { usePagination, TablePagination } from '@/components/ui/TablePagination'
 import { EmptyState } from '@/components/ui/EmptyState';
 import { useApiList } from '@/lib/api/use-api';
 import { useSession } from '@/lib/auth/session';
+import { RIGHTS } from '@/lib/auth/rights';
 import { useContainerCounts } from '@/lib/api/equipment-types';
 import { isPathAvailable } from '@/lib/edition';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
@@ -90,8 +91,9 @@ export default function ContainerTypesPage() {
   // 100k+ boxes, so a page of containers counted here would be wrong. Yard
   // occupancy (what is HERE today) is TOS's, not this page's.
   const containerCounts = useContainerCounts();
-  const { user } = useSession();
-  const canManage = user?.permissions.includes('mdm.equipment.manage') ?? false;
+  const { can } = useSession();
+  // New = .create AND .save (one right per button).
+  const canCreate = can(RIGHTS.containerType.create) && can(RIGHTS.containerType.save);
 
   const [category, setCategory] = useState<Category | 'ALL'>('ALL');
   const [sizes, setSizes] = useState<number[]>([20, 40, 45]);
@@ -145,7 +147,7 @@ export default function ContainerTypesPage() {
           <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={() => { types.reload(); containerCounts.reload(); }}>
             <Icon name="refreshCcw" size={16} /> Refresh
           </button>
-          {canManage && isPathAvailable('/masters/container-types/new') && (
+          {canCreate && isPathAvailable('/masters/container-types/new') && (
             <Link href="/masters/container-types/new" className="gecko-btn gecko-btn-primary gecko-btn-sm"><Icon name="plus" size={16} /> New Type</Link>
           )}
         </div>

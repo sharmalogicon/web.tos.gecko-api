@@ -1,6 +1,6 @@
 "use client";
 import React, { Suspense, useState } from 'react';
-import { WhenDenied } from '@/components/ui/AccessPending';
+import { AccessPending, WhenDenied } from '@/components/ui/AccessPending';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Icon } from '@/components/ui/Icon';
@@ -17,11 +17,11 @@ import type { Hold } from '@/lib/api/holds';
 import { REEFER_SESSIONS_PATH, type ReeferSession } from '@/lib/api/reefer';
 import type { EquipmentType } from '@/lib/api/equipment-types';
 import { yardsPath, type Yard } from '@/lib/api/yards';
-import { YARD_MANAGE, useYardLocation, type YardLocation } from '@/lib/api/yard-map';
+import { useYardLocation, type YardLocation } from '@/lib/api/yard-map';
 import { MoveBoxDialog } from '@/components/yard/MoveBoxDialog';
 import { ExpectedDepartureLine } from '@/components/yard/ExpectedDeparture';
 import {
-  STORY_PERMISSIONS, eventLabel, isWellFormedContainerNo, normaliseContainerNo, registryPath, storyPath,
+  STORY_PERMISSIONS, UNIT_PAGE_VIEW, eventLabel, isWellFormedContainerNo, normaliseContainerNo, registryPath, storyPath,
   type ContainerStory, type StoryVisit,
 } from '@/lib/api/container-story';
 import { MASTER_PERMISSIONS, type RegistryRow } from '@/lib/api/container-master';
@@ -39,7 +39,7 @@ import { ErrorBanner } from '@/components/ui/ErrorBanner';
  * Where it is now (the open stay: depot, yard, position, full/empty, dwell), every
  * stay before with its journal, its EIRs, the holds on it now and those released,
  * the bookings it has been on, its reefer plug sessions — and its registry record,
- * which a clerk with `mdm.equipment.manage` edits here rather than anywhere else.
+ * which a clerk with `tos.container.edit` + `.save` edits here rather than anywhere else.
  *
  * This was Unit Inquiry, read-only, and grew into Vector's Container Master
  * (owner 2026-10-12). It kept its route, because the EIR screens, the stock list
@@ -69,7 +69,7 @@ function UnitInquiry() {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
-  const { can, canAt } = useSession();
+  const { can, canAt, permissionsReady } = useSession();
   const { branch } = useFacility();
   const [tab, setTab] = useState<Tab>('now');
   /** Bumped after a yard move or a condition / EMR change, so an open audit log re-reads. */
@@ -80,7 +80,8 @@ function UnitInquiry() {
   const typed = params.get('no') ?? '';
   const no = normaliseContainerNo(typed);
   const wellFormed = isWellFormedContainerNo(no);
-  const asked = wellFormed ? no : null;
+  // Nothing is read for someone without the page's view right (they see the access message).
+  const asked = wellFormed && can(UNIT_PAGE_VIEW) ? no : null;
 
   const lookUp = (raw: string) => {
     setTab('now');
@@ -123,19 +124,20 @@ function UnitInquiry() {
   const spot = located.data?.find(l => l.containerNo === s?.containerNo) ?? null;
   /**
    * Moving is offered for a box at the depot the header is on, and only to
-   * someone holding tos.yard.manage there. Another depot's box is shown, never
+   * someone holding `tos.yard.move` there. Another depot's box is shown, never
    * moved from here: the yard list in the dialog is this depot's.
    */
-  const canMoveThis = !!spot && !!branch && spot.branchId === branch.branchId && canAt(YARD_MANAGE, spot.branchId);
+  const canMoveThis = !!spot && !!branch && spot.branchId === branch.branchId && canAt(MASTER_PERMISSIONS.move, spot.branchId);
   /**
    * EDITING THE LOCATION, from the strip that shows it.
    *
-   * Open to anyone for now (owner, 2026-11-01) — the permission is not asked
-   * here, only whether there is a location to change at all: a box that has
+   * It is the same Move, so it is shown only to someone holding `tos.yard.move`
+   * (one right per button, 2026-12-26; it was open to anyone before). Disabled,
+   * with its reason, when there is no location to change here: a box that has
    * gone out has none, and a box standing at another depot is not moved from
-   * this one. The API still holds `tos.yard.manage`, so a clerk without it
-   * meets the server's own refusal in the dialog rather than a dead button.
+   * this one.
    */
+  const mayMoveHere = canAt(MASTER_PERMISSIONS.move, spot?.branchId ?? current?.branchId);
   const canEditLocation = !!spot && !!branch && spot.branchId === branch.branchId;
   const locationEditNote = canEditLocation ? 'Change where this box stands'
     : !current ? 'The box is not in a yard — there is nothing to move.'
@@ -168,6 +170,17 @@ function UnitInquiry() {
   const bannerLine = current?.lineCode ?? s?.visits[0]?.lineCode ?? s?.bookings[0]?.lineCode ?? reg?.ownerCode ?? null;
   const loaded = !!s && s.containerNo === asked;
   const nothing = loaded && s.visits.length === 0 && s.bookings.length === 0 && moveRows.length === 0 && !reg;
+
+  /* The page's own view right (screen only: the API does not check it). Asked
+     only once the permissions are known — never "no access" while loading. */
+  if (!can(UNIT_PAGE_VIEW)) {
+    return permissionsReady ? (
+      <div role="status" className="gecko-alert gecko-alert-warning">
+        <Icon name="lock" size={16} />
+        <span>You do not have access to the container page.</span>
+      </div>
+    ) : <AccessPending />;
+  }
 
   return (
     <div className="gecko-stack" style={{ gap: 18, maxWidth: 'var(--gecko-container-max)', margin: '0 auto', paddingBottom: 60 }}>
@@ -300,13 +313,13 @@ function UnitInquiry() {
                   )}
                 </>
               )}
-              action={
+              action={mayMoveHere ? (
                 <button type="button" className="gecko-btn gecko-btn-ghost gecko-btn-sm"
                   disabled={!canEditLocation} title={locationEditNote}
                   onClick={() => spot && setMoving(spot)}>
                   <Icon name="edit" size={13} /> Edit
                 </button>
-              } />
+              ) : undefined} />
             <Strip label="Full / empty" value={latest?.fullEmpty ?? '—'} />
             <Strip label={current ? 'In yard' : 'Gated out'}
               value={!latest ? '—'
@@ -340,7 +353,7 @@ function UnitInquiry() {
                 ? [['master', 'Master data', 'database'] as const, ['ports', 'Fixed ports', 'mapPin'] as const]
                 : []),
               /* What the box IS LIKE on this visit. Both belong to the stay, not
-                 to the registry, and both need tos.yard.manage to change. */
+                 to the registry: condition / grade and EMR each have their own right. */
               ['status', 'Status', 'shieldCheck'],
               ['emr', 'EMR remarks', 'tool'],
               ['log', 'Activity log', 'activity'],
@@ -385,7 +398,9 @@ function UnitInquiry() {
                 registry={reg}
                 registryError={registry.error?.status ?? null}
                 canView={can(STORY_PERMISSIONS.registryView)}
-                canEdit={can(MASTER_PERMISSIONS.manage)}
+                canEdit={can(MASTER_PERMISSIONS.edit)}
+                canSave={can(MASTER_PERMISSIONS.save)}
+                canRenumber={can(MASTER_PERMISSIONS.renumber)}
                 /* An API older than the field sends nothing: leave Correct on
                    and let POST /renumber be the judge, as it was before. */
                 canCorrectNumber={s.canCorrectNumber !== false}
@@ -402,7 +417,8 @@ function UnitInquiry() {
                 registry={reg}
                 registryError={registry.error?.status ?? null}
                 canView={can(STORY_PERMISSIONS.registryView)}
-                canEdit={can(MASTER_PERMISSIONS.manage)}
+                canEdit={can(MASTER_PERMISSIONS.edit)}
+                canSave={can(MASTER_PERMISSIONS.save)}
                 onSaved={registry.reload}
               />
             )}
@@ -417,7 +433,7 @@ function UnitInquiry() {
                 conditionCode={current?.conditionCode ?? null}
                 gradeCode={current?.gradeCode ?? null}
                 emrRemarks={current?.emrRemarks ?? null}
-                canManage={canAt(MASTER_PERMISSIONS.yardManage, current?.branchId)}
+                canManage={canAt(tab === 'status' ? MASTER_PERMISSIONS.condition : MASTER_PERMISSIONS.emr, current?.branchId)}
                 onChanged={() => { story.reload(); activeHolds.reload(); setAuditKey(k => k + 1); }}
                 skipPowerCharge={skipPowerCharge}
                 /* Reefer boxes only (owner 2026-12-04): a dry box has no power to skip. */

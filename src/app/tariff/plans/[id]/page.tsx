@@ -21,6 +21,7 @@ import { useTariffCatalogs } from '@/lib/api/tariff-catalogs';
 import { apiSend } from '@/lib/api/client';
 import { ApiError } from '@/lib/api/problem';
 import { useSession } from '@/lib/auth/session';
+import { RIGHTS } from '@/lib/auth/rights';
 import {
   axis, conditionText, downloadTariffTemplate, formatDate, formatMoment, isTimeCharge, money, partySummary,
   SCOPE_RANK_LABEL, STATUS_TONE, tierLabel, TYPE_TONE,
@@ -345,12 +346,25 @@ export default function TariffScheduleDetailPage({ params }: { params: Promise<{
   }
 
   const tone = TYPE_TONE[s.scheduleType];
-  const canManage = can('revenue.tariff.manage');
+  /**
+   * ONE RIGHT PER BUTTON (src/lib/auth/rights.ts). Tariffs are tenant-wide,
+   * so `can()`. A draft is changed on `.edit`, an approved tariff on
+   * `.edit_approved`; both also need `.save`, because every change here is
+   * stored the moment it is made.
+   */
+  const editRight = s.status === 'APPROVED' ? RIGHTS.tariff.editApproved : RIGHTS.tariff.edit;
+  const canEdit = can(editRight);
+  const canSave = can(RIGHTS.tariff.save);
   /** This version may still be changed, and this user may change it. */
-  const editableHere = !!s?.isEditable && canManage;
-  const canApprove = can('revenue.tariff.approve');
+  const editableHere = !!s?.isEditable && canEdit && canSave;
+  const canApprove = can(RIGHTS.tariff.approve);
+  /** Submit and withdraw. */
+  const canSubmit = can(RIGHTS.tariff.submit);
+  /** New, copy, revise. */
+  const canCreate = can(RIGHTS.tariff.create);
+  const canExport = can(RIGHTS.tariff.export);
   const isOpen = s.status === 'DRAFT' || s.status === 'PENDING';
-  const canImport = can('revenue.import.manage');
+  const canImport = can(RIGHTS.import.manage);
   /** The Excel import works on drafts; the panel on Overview is where it runs. */
   const importReady = s.status === 'DRAFT' && editableHere && canImport;
 
@@ -420,7 +434,7 @@ export default function TariffScheduleDetailPage({ params }: { params: Promise<{
           <button className="gecko-btn gecko-btn-ghost gecko-btn-sm" onClick={reloadAll} aria-label="Reload">
             <Icon name="refreshCcw" size={14} />
           </button>
-          {can('revenue.tariff.view') && (
+          {canExport && (
             <button className="gecko-btn gecko-btn-outline gecko-btn-sm" disabled={exporting} onClick={() => void exportExcel()}>
               <Icon name="download" size={14} /> {exporting ? 'Preparing…' : 'Export to Excel'}
             </button>
@@ -429,17 +443,18 @@ export default function TariffScheduleDetailPage({ params }: { params: Promise<{
             <button className="gecko-btn gecko-btn-outline gecko-btn-sm" disabled={!importReady}
               title={importReady ? 'Upload a workbook into this draft, check the preview, then apply'
                 : s.status !== 'DRAFT' ? 'Make a new version to change prices; Excel import works on drafts.'
-                : 'Changing this draft needs the tariff manage right'}
+                : `Changing this draft needs ${editRight} and ${RIGHTS.tariff.save}`}
               onClick={() => { setTab('overview'); setPickRequest(n => n + 1); }}>
               <Icon name="upload" size={14} /> Import from Excel
             </button>
           )}
-          {s.isEditable && canManage && (
+          {/* Opens on the edit right; the editor saves only with .save. */}
+          {s.isEditable && canEdit && (
             <Link href={`/tariff/plans/${s.scheduleId}/edit`} className="gecko-btn gecko-btn-outline gecko-btn-sm">
               <Icon name="edit" size={14} /> Edit charges
             </Link>
           )}
-          {s.status === 'DRAFT' && canManage && !canApprove && (
+          {s.status === 'DRAFT' && canSubmit && !canApprove && (
             <button className="gecko-btn gecko-btn-primary gecko-btn-sm" disabled={busy !== null} onClick={() => act('submit')}>
               <Icon name="send" size={14} /> {busy === 'submit' ? 'Submitting…' : 'Submit for approval'}
             </button>
@@ -469,7 +484,7 @@ export default function TariffScheduleDetailPage({ params }: { params: Promise<{
               </button>
             </>
           )}
-          {isOpen && canManage && (
+          {isOpen && canSubmit && (
             <button className="gecko-btn gecko-btn-outline gecko-btn-sm" disabled={busy !== null}
               onClick={() => setAsk({
                 kind: 'reason',
@@ -486,7 +501,7 @@ export default function TariffScheduleDetailPage({ params }: { params: Promise<{
           {/* A future tariff is EDITED, not revised: offering both would ask
               the clerk to choose between two words for the same intention,
               and the wrong choice leaves a stray version behind. */}
-          {s.status === 'APPROVED' && !s.isEditable && canManage && (
+          {s.status === 'APPROVED' && !s.isEditable && canCreate && (
             <button className="gecko-btn gecko-btn-primary gecko-btn-sm" disabled={busy !== null}
               onClick={() => setAskRevise(true)}>
               <Icon name="copy" size={14} /> {busy === 'revise' ? 'Copying…' : 'New version'}
@@ -537,7 +552,7 @@ export default function TariffScheduleDetailPage({ params }: { params: Promise<{
                 fills, and only while that version can still take one — a freshly
                 created draft lands here with nothing priced, which is exactly
                 when a clerk wants to drop the customer's workbook in. */}
-            {s.isEditable && canManage && can('revenue.import.manage') && (
+            {editableHere && canImport && (
               <ExcelImportPanel scheduleId={s.scheduleId} scheduleNo={s.scheduleNo} versionNo={s.versionNo}
                 editable onApplied={reloadAll} pickRequest={pickRequest}
                 confirmWith={send => withReason(s, send)} />
@@ -614,7 +629,7 @@ export default function TariffScheduleDetailPage({ params }: { params: Promise<{
         {tab === 'charges' && (
           <RateTable rates={moveCharges} currency={s.currencyCode} describe={describe}
             emptyNote="No per-move charges priced here."
-            editable={!!s.isEditable && canManage} busyKey={rateBusy}
+            editable={editableHere} busyKey={rateBusy}
             onEdit={r => { setEditingId(r.tosRateId); setEditing(rateDraftsOf([r])[0]); setRateErrors(undefined); }}
             onDelete={r => setAsk({
               kind: 'confirm', danger: true,
@@ -682,7 +697,7 @@ export default function TariffScheduleDetailPage({ params }: { params: Promise<{
                   </button>
                 </>
                 : 'No storage or time-based charges priced here.'}
-              editable={!!s.isEditable && canManage} busyKey={rateBusy}
+              editable={editableHere} busyKey={rateBusy}
             onEdit={r => { setEditingId(r.tosRateId); setEditing(rateDraftsOf([r])[0]); setRateErrors(undefined); }}
             onDelete={r => setAsk({
               kind: 'confirm', danger: true,

@@ -22,11 +22,12 @@
 import { apiGet, apiSend } from './client';
 import type { Receipt } from './receipts';
 import type { PaymentChannel } from './window';
+import { RIGHTS } from '../auth/rights';
 
 export const CASH_BILLS_PATH = '/api/revenue/cash-bills';
 
 /** Taking money is taking money, wherever the screen is. */
-export const CASH_BILL_PERMISSION = 'revenue.cash.collect';
+export const CASH_BILL_PERMISSION = RIGHTS.cash.collect;
 
 /**
  * One open cash line, as the API answers it.

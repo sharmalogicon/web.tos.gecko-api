@@ -9,12 +9,18 @@
 
 import { apiSend } from './client';
 import type { VasOption } from './gate-trips';
+import { RIGHTS } from '../auth/rights';
 
+/** One right per button (src/lib/auth/rights.ts); kept so the gate screens that read it still compile. */
 export const WINDOW_PERMISSIONS = {
-  collect: 'revenue.cash.collect',
-  waive: 'revenue.charge.waive',
+  collect: RIGHTS.cash.collect,
+  /** Open / close own drawer. */
+  drawer: RIGHTS.cash.drawer,
+  waive: RIGHTS.charge.waive,
   /** Undo a wrong receipt before the box has moved (owner / ops manager / accounts). */
-  voidReceipt: 'revenue.receipt.void',
+  voidReceipt: RIGHTS.receipt.void,
+  /** Print / reprint a receipt, coupon or cash invoice. */
+  print: RIGHTS.receipt.print,
 } as const;
 
 /** The only channels the API accepts (WindowEndpoints.Channels). */

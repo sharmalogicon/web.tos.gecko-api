@@ -10,6 +10,8 @@ import { useToast } from '@/components/ui/Toast';
 import { ApiError } from '@/lib/api/problem';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
 import { TimeField } from '@/components/ui/TimeField';
+import { READ_ONLY_NOTE } from '@/lib/auth/rights';
+import { useSession } from '@/lib/auth/session';
 
 /**
  * The one editable table every small master on the Lookups screen uses
@@ -18,6 +20,40 @@ import { TimeField } from '@/components/ui/TimeField';
  * API's field errors land under the cell they name. Deactivating is editing
  * the row's Active switch; Delete is a separate, confirmed action.
  */
+
+/**
+ * ONE RIGHT PER BUTTON: what the user may do in this table. Add shows on
+ * `create && save`; the pencil on `edit` (the row then opens read-only, with
+ * READ_ONLY_NOTE, unless `save`); the bin on `delete`.
+ */
+export interface TableRights { create: boolean; edit: boolean; save: boolean; delete: boolean }
+
+/** Every button on or off together — for a table that still has one right. */
+export const allRights = (on: boolean): TableRights => ({ create: on, edit: on, save: on, delete: on });
+
+/** The four right codes of a page's table (`RIGHTS.port`, `RIGHTS.holiday` …). */
+export interface CrudCodes { create: string; edit: string; save: string; delete: string }
+
+/**
+ * The table's rights from the session. `codes` is a page's group from RIGHTS,
+ * or ONE code for a table that stays on a single right (tax codes, movements,
+ * service types: RIGHTS.legacy.commercialManage).
+ */
+export function useTableRights(codes: CrudCodes | string): TableRights {
+  const { can } = useSession();
+  return typeof codes === 'string'
+    ? allRights(can(codes))
+    : { create: can(codes.create), edit: can(codes.edit), save: can(codes.save), delete: can(codes.delete) };
+}
+
+/** The same, for depot data: the grant must be at THIS branch (gate hours, seal series, holidays, yards). */
+export function useTableRightsAt(codes: CrudCodes, branchId: string | null | undefined): TableRights {
+  const { canAt } = useSession();
+  return {
+    create: canAt(codes.create, branchId), edit: canAt(codes.edit, branchId),
+    save: canAt(codes.save, branchId), delete: canAt(codes.delete, branchId),
+  };
+}
 
 export type ColumnKind = 'text' | 'code' | 'number' | 'select' | 'bool' | 'date' | 'time' | 'party';
 
@@ -51,7 +87,10 @@ interface Props<T> {
   rowKey: (row: T) => string;
   /** The blank row "Add" starts from; omit to disallow adding. */
   blank?: () => T;
-  canManage: boolean;
+  /** One right for every button. Prefer `rights`; `rights` wins when both are given. */
+  canManage?: boolean;
+  /** The button-by-button rights (one right per button). */
+  rights?: TableRights;
   /** Throws ApiError on failure; its field errors are shown on the cells. */
   onSave: (draft: T, original: T | null) => Promise<void>;
   /** Omit, or return a reason from cannotDelete, to disallow delete for a row. */
@@ -162,10 +201,14 @@ function display<T>(col: Column<T>, value: unknown): React.ReactNode {
 }
 
 export function EditableTable<T>({
-  columns, rows, loading, error, rowKey, blank, canManage, onSave, onDelete, cannotDelete,
+  columns, rows, loading, error, rowKey, blank, canManage = false, rights: givenRights, onSave, onDelete, cannotDelete,
   deleteLabel, deleteMessage, rowActions, searchText, noun, toolbar, note, search: serverSearch, onSearchChange, footer,
 }: Props<T>) {
   const { toast } = useToast();
+  const rights = givenRights ?? allRights(canManage);
+  const canAdd = rights.create && rights.save && !!blank;
+  /** The actions column is there for anyone with a button in it. */
+  const hasActions = canAdd || rights.edit || rights.delete;
   const [localSearch, setLocalSearch] = useState('');
   const serverSide = onSearchChange !== undefined;
   const search = serverSide ? serverSearch ?? '' : localSearch;
@@ -228,20 +271,27 @@ export function EditableTable<T>({
   const renderRow = (row: T, isNew: boolean) => {
     const key = isNew ? '' : rowKey(row);
     const inEdit = editing === key && draft !== null;
+    /** Opened on `.edit` without `.save`: the same row, nothing to type into. */
+    const viewOnly = inEdit && !rights.save;
     const shown = inEdit ? draft! : row;
     const deleteReason = !isNew && onDelete ? cannotDelete?.(row) ?? null : 'n/a';
     return (
       <tr key={isNew ? '__new' : key} className={inEdit ? 'gecko-table-row-selected' : undefined}>
         {columns.map(col => (
           <td key={col.key} style={col.width ? { width: col.width } : undefined}>
-            {inEdit
+            {inEdit && !viewOnly
               ? <Cell col={col} draft={shown} set={set} error={fieldError(col.key)} isNew={isNew} />
               : col.render ? col.render(row) : display(col, row[col.key])}
           </td>
         ))}
-        {canManage && (
+        {hasActions && (
           <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-            {inEdit ? (
+            {viewOnly ? (
+              <div className="gecko-row gecko-row-right">
+                <span className="gecko-cell-meta">{READ_ONLY_NOTE}</span>
+                <button className="gecko-btn gecko-btn-ghost gecko-btn-sm" onClick={stop}>Close</button>
+              </div>
+            ) : inEdit ? (
               <div className="gecko-row" style={{ gap: 4, justifyContent: 'flex-end' }}>
                 <button className="gecko-btn gecko-btn-primary gecko-btn-sm" onClick={save} disabled={saving || missing.length > 0}
                   title={missing.length > 0 ? `Required: ${missing.map(c => c.label).join(', ')}` : undefined}>
@@ -252,10 +302,12 @@ export function EditableTable<T>({
             ) : (
               <div className="gecko-row" style={{ gap: 2, justifyContent: 'flex-end' }}>
                 {!isNew && editing === null && rowActions?.(row)}
-                <button className="gecko-btn gecko-btn-ghost gecko-btn-sm" onClick={() => start(row)} disabled={editing !== null} aria-label={`Edit ${key}`}>
-                  <Icon name="edit" size={13} />
-                </button>
-                {deleteReason === null && (
+                {rights.edit && (
+                  <button className="gecko-btn gecko-btn-ghost gecko-btn-sm" onClick={() => start(row)} disabled={editing !== null} aria-label={`Edit ${key}`}>
+                    <Icon name="edit" size={13} />
+                  </button>
+                )}
+                {rights.delete && deleteReason === null && (
                   <button className="gecko-btn gecko-btn-ghost gecko-btn-sm" onClick={() => setConfirm(row)} disabled={editing !== null}
                     aria-label={`${deleteLabel?.(row) ?? 'Delete'} ${key}`} title={deleteLabel?.(row) ?? 'Delete'}>
                     <Icon name="trash" size={13} />
@@ -281,7 +333,7 @@ export function EditableTable<T>({
           <input className="gecko-input" type="search" placeholder="Search code or description…" value={search}
             onChange={e => setSearch(e.target.value)} aria-label={`Search ${noun.toLowerCase()}s`} />
         </div>
-        {canManage && blank && (
+        {canAdd && (
           <button className="gecko-btn gecko-btn-primary gecko-btn-sm" style={{ marginLeft: 'auto' }} onClick={() => start(null)} disabled={editing !== null}>
             <Icon name="plus" size={14} /> Add {noun.toLowerCase()}
           </button>
@@ -296,7 +348,7 @@ export function EditableTable<T>({
           <thead>
             <tr>
               {columns.map(c => <th key={c.key} title={c.hint} style={c.width ? { width: c.width } : undefined}>{c.label}{c.required && editing !== null ? ' *' : ''}</th>)}
-              {canManage && <th style={{ width: rowActions ? 190 : 110 }} />}
+              {hasActions && <th style={{ width: rowActions ? 190 : 110 }} />}
             </tr>
           </thead>
           <tbody>
@@ -307,7 +359,7 @@ export function EditableTable<T>({
             {!loading && !error && visible.length === 0 && editing !== '' && (
               <tr><td colSpan={columns.length + 1}>
                 <EmptyState icon="search" title={`No ${noun.toLowerCase()}s ${search ? 'match' : 'yet'}`}
-                  description={search ? 'Try another code or word.' : canManage && blank ? `Add the first ${noun.toLowerCase()}.` : ''} />
+                  description={search ? 'Try another code or word.' : canAdd ? `Add the first ${noun.toLowerCase()}.` : ''} />
               </td></tr>
             )}
             {visible.map(r => renderRow(r, false))}

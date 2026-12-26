@@ -42,12 +42,15 @@ export function YardStatePanel({
   conditionCode: string | null;
   gradeCode: string | null;
   emrRemarks: string | null;
-  /** tos.yard.manage at this depot. Gate clerks do not have it. */
+  /**
+   * The right for THIS half at the visit's depot: `tos.container.condition`
+   * on the condition tab, `tos.container.emr` on the EMR tab.
+   */
   canManage: boolean;
   onChanged: (state: VisitStateResponse) => void;
   /** The stay's "Skip Elec Charges" tick; undefined while unknown (or an older API), which hides the toggle. */
   skipPowerCharge?: boolean;
-  /** tos.gate.create at this depot — the gate clerk's permission, not tos.yard.manage. */
+  /** `tos.gate.skip_power` at this depot; without it the tick is hidden. */
   canSkipPower: boolean;
   onSkipChanged: () => void;
 }) {
@@ -152,7 +155,9 @@ function YardState({
   };
 
   const why = !canManage
-    ? <>Changing a standing box needs <code className="gecko-code">tos.yard.manage</code>, which gate clerks do not hold.</>
+    ? (which === 'condition'
+      ? 'You cannot change the condition or grade of this box.'
+      : 'You cannot change the EMR remarks of this box.')
     : !inYard ? 'The box has gated out on this stay, so its condition and remarks are history now.'
     : null;
 

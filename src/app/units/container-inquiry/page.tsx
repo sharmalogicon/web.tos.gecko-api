@@ -32,7 +32,7 @@ import { formatContainerNo } from '@/lib/api/tos';
 import { formatDateTime } from '@/lib/format';
 import { useConditions } from '@/lib/api/lookups';
 import {
-  blankInquiryQuery, dayEnd, dayStart, INQUIRY_PERMISSION, inquiryPath, SORTS,
+  blankInquiryQuery, dayEnd, dayStart, INQUIRY_PERMISSION, INQUIRY_SCREEN, inquiryPath, SORTS,
   STATUS_LABEL, type InquiryQuery, type InquiryRow,
 } from '@/lib/api/container-inquiry';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
@@ -57,7 +57,8 @@ const PAGE_SIZE = 50;
 export default function ContainerInquiryPage() {
   const { can, permissionsReady } = useSession();
   const { branch } = useFacility();
-  const mayView = can(INQUIRY_PERMISSION);
+  // The API's read right AND the screen's own view right (screen only).
+  const mayView = can(INQUIRY_PERMISSION) && can(INQUIRY_SCREEN);
   /** Known NOT to hold the right — never merely "the sign-in is still loading". */
   const denied = permissionsReady && !mayView;
 
@@ -173,7 +174,9 @@ export default function ContainerInquiryPage() {
       {denied && (
         <div role="status" className="gecko-alert gecko-alert-warning">
           <Icon name="lock" size={16} />
-          <span>Reading containers needs the gate-view permission at a depot.</span>
+          <span>{can(INQUIRY_SCREEN)
+            ? 'Reading containers needs the gate-view permission at a depot.'
+            : 'You do not have access to Container Inquiry.'}</span>
         </div>
       )}
 

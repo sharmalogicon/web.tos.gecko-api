@@ -9,6 +9,7 @@ import { useApi, type Paged } from '@/lib/api/use-api';
 import { PARTY_ROLES, partiesQueryPath, type PartyRole, type PartySummary } from '@/lib/api/parties';
 import { RoleBadge } from './_components/RoleBadge';
 import { useSession } from '@/lib/auth/session';
+import { RIGHTS } from '@/lib/auth/rights';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
 
 /** Waits until typing pauses, so each keystroke is not a query over 9,500 customers. */
@@ -61,7 +62,8 @@ export default function CustomersListPage() {
           <div className="gecko-page-subtitle">Party master — customers, shipping lines, forwarders, hauliers. One record, many roles.</div>
         </div>
         <div className="gecko-toolbar">
-          {can('mdm.party.create') && (
+          {/* New = .create AND .save */}
+          {can(RIGHTS.customer.create) && can(RIGHTS.customer.save) && (
             <Link href="/masters/customers/new" className="gecko-btn gecko-btn-primary gecko-btn-sm">
               <Icon name="plus" size={16} /> New customer
             </Link>

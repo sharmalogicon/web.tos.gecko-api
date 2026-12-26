@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Icon } from '@/components/ui/Icon';
 import { useToast } from '@/components/ui/Toast';
 import { useSession } from '@/lib/auth/session';
+import { RIGHTS } from '@/lib/auth/rights';
 import { ApiError } from '@/lib/api/problem';
 import { createEquipmentType, replaceIsoCodes, useEquipmentVocabulary } from '@/lib/api/equipment-types';
 import {
@@ -24,8 +25,9 @@ const PAGE: React.CSSProperties = { maxWidth: 'var(--gecko-container-max)', marg
 export default function NewContainerTypePage() {
   const router = useRouter();
   const { toast } = useToast();
-  const { user, permissionsReady } = useSession();
-  const canManage = user?.permissions.includes('mdm.equipment.manage') ?? false;
+  const { can, permissionsReady } = useSession();
+  // New = .create AND .save (one right per button).
+  const canManage = can(RIGHTS.containerType.create) && can(RIGHTS.containerType.save);
   const { data: vocabulary, error: vocabularyError } = useEquipmentVocabulary();
 
   const [form, setForm] = useState<TypeFormValue>(EMPTY_TYPE);
@@ -72,7 +74,7 @@ export default function NewContainerTypePage() {
         {crumbs}
         {!canManage && !permissionsReady ? <div className="gecko-cell-meta">Loading…</div>
           : !canManage
-          ? <div role="alert" className="gecko-alert gecko-alert-warning">Creating container types needs the mdm.equipment.manage permission (Tenant owner or Ops manager).</div>
+          ? <div role="alert" className="gecko-alert gecko-alert-warning">Creating container types needs the rights to create and save them (mdm.container_type.create and .save).</div>
           : vocabularyError ? <ErrorBanner error={vocabularyError} />
           : <div className="gecko-cell-meta">Loading…</div>}
       </div>

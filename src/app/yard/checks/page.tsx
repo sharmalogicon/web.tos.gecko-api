@@ -13,7 +13,9 @@ import { useFacility } from '@/lib/api/facility';
 import { useSession } from '@/lib/auth/session';
 import { formatContainerNo } from '@/lib/api/tos';
 import { formatDateTime } from '@/lib/format';
-import { YARD_MANAGE, useYardMap, useYardSettings, useYardStacks } from '@/lib/api/yard-map';
+import { useYardMap, useYardSettings, useYardStacks } from '@/lib/api/yard-map';
+import { RIGHTS } from '@/lib/auth/rights';
+import { ScreenAccessBlock, useScreenAccess } from '@/components/yard/ScreenAccess';
 import {
   checkLineTone, closeYardCheck, scanYardCheck, startYardCheck, useYardCheck, useYardChecks,
   type YardCheck, type YardCheckLine, type YardCheckLineStatus,
@@ -59,13 +61,19 @@ function YardChecks() {
   const params = useSearchParams();
   const { branch, yards } = useFacility();
   const { mapEnabled, loading: settingsLoading, denied } = useYardSettings();
-  const { canAt } = useSession();
+  const { can, canAt } = useSession();
 
   const branchId = branch?.branchId ?? null;
-  const canWork = canAt(YARD_MANAGE, branchId);
+  const access = useScreenAccess(RIGHTS.yard.checkView, branchId);
+  /** Start a check and scan. */
+  const canWork = canAt(RIGHTS.yard.checkCreate, branchId);
+  /** Close it (moves the boxes found elsewhere). */
+  const canClose = canAt(RIGHTS.yard.checkClose, branchId);
+  /** Export CSV (screen only). */
+  const canExport = can(RIGHTS.yard.checkExport);
   const openId = params.get('id');
 
-  const checks = useYardChecks(mapEnabled ? branchId : null);
+  const checks = useYardChecks(mapEnabled && access === 'yes' ? branchId : null);
   const [starting, setStarting] = useState(false);
 
   const open = (id: string | null) =>
@@ -75,8 +83,9 @@ function YardChecks() {
     return <div className="gecko-empty-card gecko-yard-loading">Checking what this depot records…</div>;
   }
   if (!mapEnabled) return <YardMapOff where={branch?.displayName} denied={denied} />;
+  if (access !== 'yes') return <ScreenAccessBlock state={access} screen="Yard checks" />;
 
-  if (openId) return <OpenCheck checkId={openId} canWork={canWork} onBack={() => open(null)} />;
+  if (openId) return <OpenCheck checkId={openId} canWork={canWork} canClose={canClose} canExport={canExport} onBack={() => open(null)} />;
 
   const rows = checks.data ?? [];
   const yardOf = (id: string) => yards.find(y => y.yardId === id);
@@ -231,7 +240,16 @@ function StartCheck({ onClose, onStarted }: { onClose: () => void; onStarted: (c
 
 type LineTab = 'scanned' | 'missing' | 'all';
 
-function OpenCheck({ checkId, canWork, onBack }: { checkId: string; canWork: boolean; onBack: () => void }) {
+function OpenCheck({ checkId, canWork, canClose, canExport, onBack }: {
+  checkId: string;
+  /** Scan: `tos.yard.check.create`. */
+  canWork: boolean;
+  /** Close: `tos.yard.check.close`. */
+  canClose: boolean;
+  /** Export CSV: `tos.yard.check.export` (screen only). */
+  canExport: boolean;
+  onBack: () => void;
+}) {
   const { toast } = useToast();
   const check = useYardCheck(checkId);
   const [tab, setTab] = useState<LineTab>('scanned');
@@ -310,10 +328,12 @@ function OpenCheck({ checkId, canWork, onBack }: { checkId: string; canWork: boo
           <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={() => check.reload()}>
             <Icon name="refresh" size={14} /> Refresh
           </button>
-          <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={exportCsv} disabled={lines.length === 0}>
-            <Icon name="download" size={14} /> Export CSV
-          </button>
-          {isOpen && canWork && (
+          {canExport && (
+            <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={exportCsv} disabled={lines.length === 0}>
+              <Icon name="download" size={14} /> Export CSV
+            </button>
+          )}
+          {isOpen && canClose && (
             <button className="gecko-btn gecko-btn-primary gecko-btn-sm" onClick={() => setClosing(true)}>
               <Icon name="check" size={14} /> Close the check
             </button>

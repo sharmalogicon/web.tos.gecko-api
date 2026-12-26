@@ -9,6 +9,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { ExportButton } from '@/components/ui/ExportButton';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useSession } from '@/lib/auth/session';
+import { READ_ONLY_NOTE, RIGHTS } from '@/lib/auth/rights';
 import { useApi } from '@/lib/api/use-api';
 import { apiSend } from '@/lib/api/client';
 import { ApiError } from '@/lib/api/problem';
@@ -188,9 +189,13 @@ const sectionHead = (title: string) => (
   }}>{title}</div>
 );
 
-/** `readOnly` for a viewer without mdm.equipment.manage: the same form, nothing to save. */
-function HoldModal({ hold, events, readOnly, onClose, onSaved }: {
-  hold: Hold | null; events: CodeValue[]; readOnly: boolean; onClose: () => void; onSaved: () => void;
+/**
+ * `readOnly` for a viewer who may not save it (one right per button: a new hold
+ * code needs .create + .save, a change .edit + .save): the same form, nothing to
+ * save. `canDelete` — mdm.hold_code.delete.
+ */
+function HoldModal({ hold, events, readOnly, canDelete, onClose, onSaved }: {
+  hold: Hold | null; events: CodeValue[]; readOnly: boolean; canDelete: boolean; onClose: () => void; onSaved: () => void;
 }) {
   const isNew = hold === null;
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -360,8 +365,8 @@ function HoldModal({ hold, events, readOnly, onClose, onSaved }: {
 
         {/* Footer */}
         <div className="gecko-row gecko-flex-shrink-0" style={{ padding: '14px 24px', borderTop: '1px solid var(--gecko-border)', background: 'var(--gecko-bg-surface)', borderRadius: '0 0 12px 12px', gap: 10 }}>
-          {readOnly && <div className="gecko-cell-meta">You can view this hold type; changing it needs equipment-manage permission.</div>}
-          {!isNew && !readOnly && (
+          {readOnly && <div className="gecko-cell-meta">{READ_ONLY_NOTE}</div>}
+          {!isNew && canDelete && (
             <button className="gecko-btn gecko-btn-ghost gecko-btn-sm" onClick={() => setConfirmDelete(true)} disabled={saving} style={{ color: 'var(--gecko-error-600)' }}>
               <Icon name="trash" size={14} /> Delete
             </button>
@@ -421,7 +426,9 @@ const NO_FILTERS = { query: '', holdType: '', blockingScope: '', releaseAuthorit
 
 export default function HoldsPage() {
   const { can } = useSession();
-  const canManage = can('mdm.equipment.manage');
+  const canCreate = can(RIGHTS.holdCode.create) && can(RIGHTS.holdCode.save);
+  const canChange = can(RIGHTS.holdCode.edit) && can(RIGHTS.holdCode.save);
+  const canDelete = can(RIGHTS.holdCode.delete);
   const [filters, setFilters] = useState<Record<string, string>>(NO_FILTERS);
   const [sortBy, setSortBy] = useState('priority');
   // undefined = closed, null = new, Hold = editing
@@ -486,7 +493,7 @@ export default function HoldsPage() {
             sortValue={sortBy}
             onSortChange={setSortBy}
           />
-          {canManage && (
+          {canCreate && (
             <button className="gecko-btn gecko-btn-primary gecko-btn-sm" onClick={() => setEditing(null)} disabled={!!error}>
               <Icon name="plus" size={16} /> New Hold
             </button>
@@ -597,7 +604,8 @@ export default function HoldsPage() {
           key={editing?.holdId ?? 'new'}
           hold={editing}
           events={events ?? []}
-          readOnly={!canManage}
+          readOnly={editing === null ? !canCreate : !canChange}
+          canDelete={canDelete}
           onClose={() => setEditing(undefined)}
           onSaved={onSaved}
         />

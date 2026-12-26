@@ -8,8 +8,9 @@ import { ApiError } from '@/lib/api/problem';
 import { useFacility } from '@/lib/api/facility';
 import { useSession } from '@/lib/auth/session';
 import { AccessPending } from '@/components/ui/AccessPending';
+import { RIGHTS } from '@/lib/auth/rights';
 import {
-  TOS_PERMISSIONS, preflightPath,
+  preflightPath,
   type GateFinding, type GatePreflight,
 } from '@/lib/api/tos';
 import {
@@ -105,11 +106,21 @@ function canQuote(m: MoveDraft, walkInTypes: Parameters<typeof walkInOrderTypeFo
 }
 
 export default function GateInPage() {
-  const { can, permissionsReady } = useSession();
+  const { canAt, permissionsReady } = useSession();
   const { branch } = useFacility();
   const toast = useToast();
   const branchId = branch?.branchId ?? '';
-  const mayRecord = can(TOS_PERMISSIONS.gateCreate);
+  /** One right per button (owner 2026-12-26): view opens the page, create saves. */
+  const mayView = canAt(RIGHTS.gate.view, branchId);
+  const mayRecord = canAt(RIGHTS.gate.create, branchId);
+  /** Without the back-date right the gate time stays read-only on "now". */
+  const mayBackdate = canAt(RIGHTS.gate.backdate, branchId);
+  /**
+   * Did the clerk touch the gate time? When not, the Save sends no
+   * transactionAt and the server uses its own "now": a form left open for
+   * twenty minutes must not read as a back-dated move.
+   */
+  const [clockChanged, setClockChanged] = useState(false);
 
   /** One draft per truck. It names the places this clerk is holding. */
   const [draftId, setDraftId] = useState(() => crypto.randomUUID());
@@ -667,6 +678,8 @@ export default function GateInPage() {
      * which `blockedReason` has already refused.
      */
     const gateAt = instantFromLocalInput(truck.transactionAt);
+    // The rows' time only when the clerk changed it; null means "now" to the server.
+    const rowAt = clockChanged ? gateAt : null;
     setIdempotencyKey(key);
 
     /**
@@ -685,7 +698,7 @@ export default function GateInPage() {
         haulierCode: truck.haulierCode || null,
         truckCategoryCode: truckCategoryCode || null,
       },
-      rows: rows.map(m => moveToTripRow(acceptTypeChange ? { ...m, acceptTypeChange: true } : m, branchId, gateAt)),
+      rows: rows.map(m => moveToTripRow(acceptTypeChange ? { ...m, acceptTypeChange: true } : m, branchId, rowAt)),
       // The truck-wide list, kept for an older API. A current one ignores it,
       // because every row now carries its own `vas`.
       vas: [...new Set(rows.flatMap(vasToCharge))],
@@ -797,13 +810,13 @@ export default function GateInPage() {
         return { ...m, findings: got?.findings ?? m.findings, error: problem };
       }));
     }
-  }, [allPriced, branchId, cashTotal, draftId, idempotencyKey, learnHold, moves, nett, patchMove, payerName, priceTruck, runSave, saveBusy, saving, toast, truck, wht]);
+  }, [allPriced, branchId, cashTotal, clockChanged, draftId, idempotencyKey, learnHold, moves, nett, patchMove, payerName, priceTruck, runSave, saveBusy, saving, toast, truck, wht]);
 
   const startAnother = () => {
     setMoves([]); setVisit(null); setResult(null); setOpenKey(null);
     setTruckError(null); setSaveError(null); setTypeAsk(null);
     setIdempotencyKey(null); setDraftId(crypto.randomUUID());
-    setPayerName(''); setWht(false);
+    setPayerName(''); setWht(false); setClockChanged(false);
     setTruck({
       plate: '', trailerPlate: '', haulierCode: '', driverName: '',
       driverLicenceNo: '', driverMobile: '', truckCategoryCode: '',
@@ -863,8 +876,8 @@ export default function GateInPage() {
       No depot is assigned to this account, so a gate move cannot be recorded.
     </div>;
   }
-  if (!mayRecord && !permissionsReady) return <AccessPending />;
-  if (!mayRecord) {
+  if (!mayView && !permissionsReady) return <AccessPending />;
+  if (!mayView) {
     return <div className="gecko-card gecko-card-padded gecko-dash-placeholder">
       You do not have permission to record gate moves at this depot.
     </div>;
@@ -901,7 +914,11 @@ export default function GateInPage() {
         <div className="gecko-stack gecko-stack-lg gecko-min-w-0">
           <TruckVisitCard
             truck={{ ...truck, truckCategoryCode }}
-            onChange={patch => setTruck(t => ({ ...t, ...patch }))}
+            onChange={patch => {
+              if ('transactionAt' in patch) setClockChanged(true);
+              setTruck(t => ({ ...t, ...patch }));
+            }}
+            clockLocked={!mayBackdate}
             // Locked once SAVED, not once a box is added (owner 2026-12-15:
             // "should be able to backdate"). Since the one-POST Save nothing
             // opens the visit before Save, so a draft box is no reason to
@@ -952,6 +969,8 @@ export default function GateInPage() {
                     look already chosen, so a clerk could not tell which they
                     had pressed. Equal weight now, each tinted like the row it
                     adds — the button and its result agree. */}
+                {/* Adding a box is the gate-in right; a viewer sees none of the three. */}
+                {mayRecord && (<>
                 <button className="gecko-btn gecko-btn-sm gecko-btn-add-in"
                   disabled={!truckReady || !!result} onClick={() => addMove('DROP_OFF_CONT')}>
                   <Icon name="arrowDown" size={13} /> Add drop-off
@@ -972,6 +991,7 @@ export default function GateInPage() {
                   onClick={addWalkIn}>
                   <Icon name="zap" size={13} /> No booking (walk-in)
                 </button>
+                </>)}
               </div>
             </div>
 
@@ -1034,6 +1054,7 @@ export default function GateInPage() {
           blockedReason={result ? null : blockedReason}
           saved={!!result}
           onSave={() => void save(false)}
+          maySave={mayRecord}
         />
       </div>
 

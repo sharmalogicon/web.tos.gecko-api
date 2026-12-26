@@ -1,9 +1,9 @@
 "use client";
 import React, { useState } from 'react';
 import { useApi, useApiList } from '@/lib/api/use-api';
-import { useSession } from '@/lib/auth/session';
+import { RIGHTS } from '@/lib/auth/rights';
 import { HOLIDAYS_PATH, deleteById, saveById, type PublicHoliday } from '@/lib/api/logistics';
-import { EditableTable } from '../lookups/_components/EditableTable';
+import { EditableTable, useTableRightsAt } from '../lookups/_components/EditableTable';
 import { formatDayDate } from '@/lib/format';
 
 interface Branch { branchId: string; branchCode: string; displayName: string }
@@ -11,15 +11,17 @@ interface Branch { branchId: string; branchCode: string; displayName: string }
 /**
  * LIVE against gecko_master org.public_holiday — the tenant's holidays, for
  * every depot or for one; they will feed gate hours and storage-day counting.
- * One holiday per date per scope. A holiday for every depot needs
- * mdm.org.manage tenant-wide; a depot's own, the grant at that depot.
+ * One holiday per date per scope. Each button needs its own
+ * mdm.holiday.* right at the picked depot (the API still wants it tenant-wide
+ * for a holiday for every depot).
  * KORAKIT starts with none (its 2012–2015 legacy rows were not loaded).
  */
 export default function PublicHolidaysPage() {
-  const { can } = useSession();
   const { data: branches, error: branchError } = useApiList<Branch>('/api/branches?pageSize=100');
   const [picked, setPicked] = useState('');
   const branchId = picked || branches?.[0]?.branchId || '';
+  // Depot data: each button's right must be held at THIS depot.
+  const rights = useTableRightsAt(RIGHTS.holiday, branchId);
   const thisYear = new Date().getFullYear();
   const [year, setYear] = useState(thisYear);
   const { data, error, loading, reload } = useApi<PublicHoliday[]>(
@@ -50,7 +52,7 @@ export default function PublicHolidaysPage() {
         error={branchError ?? error}
         rowKey={h => h.publicHolidayId ?? `${h.holidayDate}:${h.branchId ?? ''}`}
         blank={() => ({ branchId: null, holidayDate: `${year}-01-01`, nameEn: '', nameLocal: null, isHalfDay: false })}
-        canManage={can('mdm.org.manage')}
+        rights={rights}
         noun="Holiday"
         searchText={h => `${h.holidayDate} ${h.nameEn} ${h.nameLocal ?? ''}`}
         onSave={async draft => { await saveById(HOLIDAYS_PATH, draft.publicHolidayId, draft); reload(); }}

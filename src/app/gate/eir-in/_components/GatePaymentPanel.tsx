@@ -1,5 +1,6 @@
 "use client";
 import React, { useState } from 'react';
+import { READ_ONLY_NOTE } from '@/lib/auth/rights';
 import { Icon } from '@/components/ui/Icon';
 import { TRUCK_LIMIT_NOTE } from '@/lib/api/gate-trips';
 import { chargeWhy, freeDaysNote } from './visit-moves';
@@ -20,6 +21,7 @@ import type { MoveDraft, QuoteLineLike, StayFacts } from './visit-moves';
 export function GatePaymentPanel({
   moves, visitNo, modeLabel, cashTotal, cashTax, withholdingTax, nett,
   wht, onWht, payerName, onPayerName, saving, pricing = false, panelRef, canSave, saved, onSave, blockedReason,
+  maySave = true,
 }: {
   moves: MoveDraft[];
   visitNo: string | null;
@@ -52,6 +54,8 @@ export function GatePaymentPanel({
   blockedReason: string | null;
   saved: boolean;
   onSave: () => void;
+  /** False without the gate-in right: no Save button, just the read-only note. */
+  maySave?: boolean;
 }) {
   // Shut by default: they are not money, and the clerk opens them only to
   // check what the depot did for free.
@@ -291,7 +295,10 @@ export function GatePaymentPanel({
           <Icon name="alertCircle" size={13} /> {blockedReason}
         </div>
       )}
-      {!saved && (
+      {!saved && !maySave && (
+        <div className="gecko-cell-meta">{READ_ONLY_NOTE}</div>
+      )}
+      {!saved && maySave && (
         <button className="gecko-btn gecko-btn-primary"
           disabled={!canSave || saving || pricing || failed.length > 0}
           title={pricing

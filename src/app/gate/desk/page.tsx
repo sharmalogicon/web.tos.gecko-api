@@ -7,8 +7,9 @@ import { useToast } from '@/components/ui/Toast';
 import { apiGet, apiSend } from '@/lib/api/client';
 import { ApiError } from '@/lib/api/problem';
 import { useSession } from '@/lib/auth/session';
+import { RIGHTS } from '@/lib/auth/rights';
 import {
-  DECISION_TONE, SEAL_TYPES, SEVERITY_TONE, TOS_PERMISSIONS, TRIP_TYPES,
+  DECISION_TONE, SEAL_TYPES, SEVERITY_TONE, TRIP_TYPES,
   directionOfTrip, formatContainerNo, formatDateTime, numberOrNull, preflightPath, requiredGateFields, shownFindings, textOrNull,
   type GateFinding, type GatePreflight, type GateTransaction, type GateTransactionRequest, type TripType,
 } from '@/lib/api/tos';
@@ -40,7 +41,7 @@ interface SealRow { sealNo: string; sealType: string; isIntact: boolean }
 const EMPTY_SEAL: SealRow = { sealNo: '', sealType: 'LINE', isIntact: true };
 
 export default function GateDeskPage() {
-  const { user, can, canAt } = useSession();
+  const { user, canAt } = useSession();
   const toast = useToast();
 
   const branchId = user?.branches?.[0] ?? null;
@@ -96,9 +97,11 @@ export default function GateDeskPage() {
   const needs = (field: string) => required.includes(field);
   const fieldError = (field: string) => error?.forField(field);
 
-  const mayRecord = canAt(TOS_PERMISSIONS.gateCreate, branchId);
-  const mayOverrideLate = canAt(TOS_PERMISSIONS.cutoffOverride, branchId);
-  const mayOverrideDigit = canAt(TOS_PERMISSIONS.gateOverride, branchId);
+  // One right per button (owner 2026-12-26): a gate-in records on tos.gate.create,
+  // a gate-out on tos.gate.out.create.
+  const mayRecord = canAt(direction === 'IN' ? RIGHTS.gate.create : RIGHTS.gate.outCreate, branchId);
+  const mayOverrideLate = canAt(RIGHTS.booking.cutoffOverride, branchId);
+  const mayOverrideDigit = canAt(RIGHTS.gate.override, branchId);
 
   const needsLate = useMemo(() => view?.findings.some(f => f.code === 'LATE') ?? false, [view]);
   const needsDigit = useMemo(() => view?.findings.some(f => f.code === 'CHECK_DIGIT') ?? false, [view]);

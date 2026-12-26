@@ -3,7 +3,8 @@ import React, { useCallback, useState } from 'react';
 import { Icon } from '@/components/ui/Icon';
 import { PageToolbar } from '@/components/ui/OpsPrimitives';
 import { useApi, useApiList } from '@/lib/api/use-api';
-import { useSession } from '@/lib/auth/session';
+import { RIGHTS } from '@/lib/auth/rights';
+import { useTableRightsAt } from '@/app/masters/lookups/_components/EditableTable';
 import { ApiError } from '@/lib/api/problem';
 import { HOLIDAYS_PATH, type PublicHoliday } from '@/lib/api/logistics';
 import {
@@ -38,11 +39,10 @@ type Tab = 'schedule' | 'dates' | 'holidays';
  * when a depot's gate is open. The barrier asks GET /gate-hours/status: a depot
  * with no windows is not checked at all. Order of precedence for a day: a
  * one-off date, else a public holiday (a half day keeps the hours up to 12:00),
- * else the weekly windows. Reads need mdm.org.view; writes mdm.org.manage AT
- * the depot.
+ * else the weekly windows. Reads need mdm.gate_hours.view; each button its
+ * own mdm.gate_hours.* right AT the depot.
  */
 export default function GateHoursPage() {
-  const { canAt } = useSession();
   const { data: branches, error: branchError } = useApiList<Branch>('/api/branches?pageSize=100');
   const [picked, setPicked] = useState('');
   const branchId = picked || branches?.[0]?.branchId || '';
@@ -55,7 +55,9 @@ export default function GateHoursPage() {
   const status = useApi<GateHoursStatus>(branchId ? statusPath(branchId) : null);
   const holidays = useApi<PublicHoliday[]>(branchId ? `${HOLIDAYS_PATH}?year=${year}&branchId=${encodeURIComponent(branchId)}` : null);
 
-  const canManage = canAt('mdm.org.manage', branchId);
+  // Depot data: each button's right must be held at THIS depot.
+  const rights = useTableRightsAt(RIGHTS.gateHours, branchId);
+  const canManage = rights.create || rights.edit || rights.delete;
 
   const { reload: reloadWindows } = windows;
   const { reload: reloadDates } = dates;
@@ -109,7 +111,7 @@ export default function GateHoursPage() {
       </div>
 
       {branchId && !canManage && (
-        <div className="gecko-cell-meta">You can view this depot&apos;s gate hours; changing them needs Manage organisation at this depot.</div>
+        <div className="gecko-cell-meta">You can view this depot&apos;s gate hours; changing them needs the gate-hours rights at this depot.</div>
       )}
 
       <div>
@@ -128,11 +130,11 @@ export default function GateHoursPage() {
 
         {branchId && tab === 'schedule' && (
           <WeeklyWindows key={branchId} branchId={branchId} rows={windows.data} loading={windows.loading} error={windows.error}
-            canManage={canManage} guard={guardWith(reloadWindows)} />
+            rights={rights} guard={guardWith(reloadWindows)} />
         )}
         {branchId && tab === 'dates' && (
           <OneOffDates key={`${branchId}:${year}`} branchId={branchId} year={year} rows={dates.data} loading={dates.loading} error={dates.error}
-            canManage={canManage} guard={guardWith(reloadDates)} />
+            rights={rights} guard={guardWith(reloadDates)} />
         )}
         {branchId && tab === 'holidays' && (
           <DepotHolidays year={year} rows={holidays.data} loading={holidays.loading} error={holidays.error} />

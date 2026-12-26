@@ -12,7 +12,7 @@ import { UserMenu } from './UserMenu';
 import { ToastProvider } from '../ui/Toast';
 import { AskGeckoProvider } from '../ai/AskGeckoWidget';
 import { isPathAvailable } from '@/lib/edition';
-import { MANAGE_ROLES, MANAGE_USERS } from '@/lib/api/admin-users';
+import { RIGHTS } from '@/lib/auth/rights';
 
 // Page-title / breadcrumb derivation from the NAV tree. Single source of truth:
 // browser tab title and in-app header both come from here. Future pages added
@@ -164,13 +164,18 @@ interface NavChild {
    * so inventing one would claim an enforcement that does not exist.
    *
    * These two entries are the case it does not cover. `/api/users` and
-   * `/api/roles` answer **403** to anyone without `admin.user.manage` /
-   * `admin.role.manage` — verified against the running API — so the right is
+   * `/api/roles` answer **403** to anyone without `admin.user.view` /
+   * `admin.role.view` — verified against the running API — so the right is
    * real, published by `GET /api/permissions`, and already decides whether the
    * screen can show anything at all. Left in the menu, it offers a gate clerk
    * a link to a page that can only tell them no.
    *
    * So: only ever a code the API refuses on, never one invented to tidy a menu.
+   *
+   * ONE RIGHT PER BUTTON (owner 2026-12-26) widened it: every page with a
+   * View right in the rights table carries it here (from RIGHTS), the "screen
+   * only" ones included — those exist precisely so the screen hides itself.
+   * A page with no View right ("no right needed") carries none.
    */
   needsPermission?: string;
   /**
@@ -196,17 +201,17 @@ const NAV: NavModule[] = [
     // are bound — the server counts every figure on them — so all three are in
     // LIVE_PATHS. The other ten are in HIDDEN_DASHBOARDS below.
     children: [
-      { id: 'overview',       label: 'Overview',               path: '/dashboard/overview' },
-      { id: 'gate-traffic',   label: 'Gate & Traffic',         path: '/dashboard/gate-traffic' },
-      { id: 'yard-glance',    label: 'Yard at a Glance',       path: '/dashboard/yard-glance', needsYardMap: true },
-      { id: 'yard-kpis',      label: 'Yard KPIs',              path: '/yard/kpis', needsYardMap: true },
-      { id: 'yard-3d',        label: 'Yard 3D',                path: '/yard/3d', needsYardMap: true },
+      { id: 'overview',       label: 'Overview',               path: '/dashboard/overview', needsPermission: RIGHTS.dashboardView },
+      { id: 'gate-traffic',   label: 'Gate & Traffic',         path: '/dashboard/gate-traffic', needsPermission: RIGHTS.dashboardView },
+      { id: 'yard-glance',    label: 'Yard at a Glance',       path: '/dashboard/yard-glance', needsYardMap: true, needsPermission: RIGHTS.yard.mapView },
+      { id: 'yard-kpis',      label: 'Yard KPIs',              path: '/yard/kpis', needsYardMap: true, needsPermission: RIGHTS.yard.mapView },
+      { id: 'yard-3d',        label: 'Yard 3D',                path: '/yard/3d', needsYardMap: true, needsPermission: RIGHTS.yard.mapView },
     ]
   },
   { id: 'bookings', icon: 'clipboardList', label: 'Bookings',
     children: [
-      { id: 'booking-register', label: 'Booking Register', path: '/bookings' },
-      { id: 'booking-new',      label: 'New Booking',      path: '/bookings/new' },
+      { id: 'booking-register', label: 'Booking Register', path: '/bookings', needsPermission: RIGHTS.booking.view },
+      { id: 'booking-new',      label: 'New Booking',      path: '/bookings/new', needsPermission: RIGHTS.booking.create },
     ]
   },
   { id: 'gate', icon: 'truck', label: 'Gate & Yard',
@@ -216,25 +221,25 @@ const NAV: NavModule[] = [
       // preflight-then-admit screen models a gate they do not operate. Recording
       // a gate-in now lives on EIR-In below. The route still resolves for anyone
       // who has it bookmarked, and nothing about it was deleted.
-      { id: 'gate-stock', label: 'Yard Stock (live)', path: '/gate/stock' },
+      { id: 'gate-stock', label: 'Yard Stock (live)', path: '/gate/stock', needsPermission: RIGHTS.yard.stockView },
       // Yard Stock knows only what is INSIDE. The inquiry knows every box that
       // has ever been through, which is what a clerk needs when asked where one
       // went (API 2026-10-08, GET /api/tos/containers).
-      { id: 'container-inquiry', label: 'Container Inquiry', path: '/units/container-inquiry' },
-      { id: 'eir-in', label: 'Gate In (EIR)', path: '/gate/eir-in' },
-      { id: 'eir-out', label: 'Gate Out (EIR)', path: '/gate/eir-out' },
+      { id: 'container-inquiry', label: 'Container Inquiry', path: '/units/container-inquiry', needsPermission: RIGHTS.container.view },
+      { id: 'eir-in', label: 'Gate In (EIR)', path: '/gate/eir-in', needsPermission: RIGHTS.gate.view },
+      { id: 'eir-out', label: 'Gate Out (EIR)', path: '/gate/eir-out', needsPermission: RIGHTS.gate.view },
       // Trucks in to pick up a box: reprint their papers, delete a truck-in that
       // will not go ahead (owner 2026-12-11). The list answers 403 without gate view.
-      { id: 'truck-in-register', label: 'Truck-IN Register', path: '/gate/truck-in-register', needsPermission: 'tos.gate.view' },
-      { id: 'eir-in-register', label: 'EIR-In Register', path: '/gate/eir-in-register' },
-      { id: 'eir-out-register', label: 'EIR-Out Register', path: '/gate/eir-out-register' },
+      { id: 'truck-in-register', label: 'Truck-IN Register', path: '/gate/truck-in-register', needsPermission: RIGHTS.gate.view },
+      { id: 'eir-in-register', label: 'EIR-In Register', path: '/gate/eir-in-register', needsPermission: RIGHTS.gate.view },
+      { id: 'eir-out-register', label: 'EIR-Out Register', path: '/gate/eir-out-register', needsPermission: RIGHTS.gate.view },
       { id: 'container-status', label: 'Container Status Update', path: '/gate/container-status' },
       // The yard's own work, for the depots that have a map (Phase 4). Jobs is
       // used on a handheld in a cab; the check is used on foot.
-      { id: 'yard-jobs', label: 'Yard Jobs', path: '/yard/jobs', needsYardMap: true },
-      { id: 'yard-checks', label: 'Yard Check', path: '/yard/checks', needsYardMap: true },
+      { id: 'yard-jobs', label: 'Yard Jobs', path: '/yard/jobs', needsYardMap: true, needsPermission: RIGHTS.yard.jobView },
+      { id: 'yard-checks', label: 'Yard Check', path: '/yard/checks', needsYardMap: true, needsPermission: RIGHTS.yard.checkView },
       // What is leaving soon, and what has to be dug out of the way first.
-      { id: 'yard-prestage', label: 'Pre-staging', path: '/yard/prestage', needsYardMap: true },
+      { id: 'yard-prestage', label: 'Pre-staging', path: '/yard/prestage', needsYardMap: true, needsPermission: RIGHTS.yard.jobView },
     ]
   },
   { id: 'billing', icon: 'invoice', label: 'Billing',
@@ -251,8 +256,8 @@ const NAV: NavModule[] = [
       // Cash Window and Charge Register are OFF the menu (owner, 2026-10-07).
       // Both still serve — the statement links to the cash window — they are
       // just not how a clerk starts. Restore these two lines to bring them back.
-      { id: 'statement',       label: 'Booking Statement', path: '/billing/statement' },
-      { id: 'unbilled',        label: 'Unbilled Charges', path: '/billing/unbilled' },
+      { id: 'statement',       label: 'Booking Statement', path: '/billing/statement', needsPermission: RIGHTS.charge.view },
+      { id: 'unbilled',        label: 'Unbilled Charges', path: '/billing/unbilled', needsPermission: RIGHTS.unbilled.view },
       // Customer Cash Bill is OFF the menu (owner, 2026-10-08) and still LIVE:
       // a clerk arrives at it from Cash Receipts ("New cash bill"), from the
       // Booking Statement and from Unbilled Charges ("New cash invoice"), which
@@ -261,18 +266,18 @@ const NAV: NavModule[] = [
       // { id: 'cash-bills',   label: 'Customer Cash Bill', path: '/billing/cash-bills' },
       // The register of what was taken, wherever it was taken: gate, window or
       // cash bill. Every receipt link in Gecko lands under this path.
-      { id: 'receipts',        label: 'Cash Receipts',    path: '/billing/receipts' },
-      { id: 'invoices',        label: 'Invoices',         path: '/billing/invoices' },
+      { id: 'receipts',        label: 'Cash Receipts',    path: '/billing/receipts', needsPermission: RIGHTS.receipt.view },
+      { id: 'invoices',        label: 'Invoices',         path: '/billing/invoices', needsPermission: RIGHTS.invoice.view },
     ]
   },
   { id: 'tariff', icon: 'tag', label: 'Tariffs',
     children: [
-      { id: 'plans', label: 'Tariff Schedules', path: '/tariff/plans' },
+      { id: 'plans', label: 'Tariff Schedules', path: '/tariff/plans', needsPermission: RIGHTS.tariff.view },
       // Pricing many customers at once is its own job, not a mode of the
       // schedule editor: the file leaves the building between downloading it
       // and uploading it back, so it needs somewhere to return to.
       { id: 'multi-customer', label: 'Multi-Customer Upload', path: '/tariff/multi-customer',
-        needsPermission: 'revenue.import.manage' },
+        needsPermission: RIGHTS.import.manage },
       // Rate Cards and Free Time pages folded into Tariff Schedule editor tabs.
       // NAV entries hidden; routes preserved for deep-links and future admin views.
       // { id: 'rate-cards', label: 'Rate Cards', path: '/tariff/rate-cards' },
@@ -288,18 +293,18 @@ const NAV: NavModule[] = [
       { id: 'reports-schedule',    label: 'Auto-Schedule Reports', path: '/reports/schedule' },
       // Every keyed (open-price) VAS price: the API answers 403 without the right.
       { id: 'reports-adhoc',       label: 'Ad-hoc Charges',      path: '/reports/adhoc-charges',
-        needsPermission: 'revenue.charge.view' },
+        needsPermission: RIGHTS.adhoc.view },
     ]
   },
   { id: 'config', icon: 'settings', label: 'Configuration',
     children: [
-      { id: 'yard-zones',     label: 'Yard Zones & Blocks',  path: '/config/yard-zones', needsYardMap: true },
+      { id: 'yard-zones',     label: 'Yard Zones & Blocks',  path: '/config/yard-zones', needsYardMap: true, needsPermission: RIGHTS.yardLayout.view },
       // What each machine can lift and how high: the reason a job can be
       // refused to a driver, so it belongs beside the depot's other rules.
-      { id: 'yard-equipment', label: 'Yard Machines',        path: '/yard/equipment', needsYardMap: true },
-      { id: 'roles',          label: 'Roles & Rights',       path: '/config/roles', needsPermission: MANAGE_ROLES },
-      { id: 'users',          label: 'Users & Roles',        path: '/config/users', needsPermission: MANAGE_USERS },
-      { id: 'system-params',  label: 'System Parameters',    path: '/config/system-params' },
+      { id: 'yard-equipment', label: 'Yard Machines',        path: '/yard/equipment', needsYardMap: true, needsPermission: RIGHTS.yard.machineView },
+      { id: 'roles',          label: 'Roles & Rights',       path: '/config/roles', needsPermission: RIGHTS.role.view },
+      { id: 'users',          label: 'Users & Roles',        path: '/config/users', needsPermission: RIGHTS.user.view },
+      { id: 'system-params',  label: 'System Parameters',    path: '/config/system-params', needsPermission: RIGHTS.setting.view },
     ]
   },
   // HIDDEN 2026-10-04 (owner). The June screens are still SERVED at
@@ -311,23 +316,26 @@ const NAV: NavModule[] = [
   { id: 'masters', icon: 'database', label: 'Master Data',
     children: [
       { id: 'masters-hub', label: 'Masters Overview', path: '/masters' },
-      { id: 'customers', label: 'Customers', path: '/masters/customers' },
-      { id: 'lines', label: 'Shipping Lines', path: '/masters/lines' },
-      { id: 'vessels', label: 'Vessels & Voyages', path: '/masters/vessels' },
-      { id: 'vessel-schedule', label: 'Vessel Call Schedule', path: '/masters/vessels/schedule' },
-      { id: 'container-types', label: 'ISO Container Types', path: '/masters/container-types' },
-      { id: 'order-types', label: 'Work Order Types', path: '/masters/order-types' },
-      { id: 'charge-codes', label: 'Charge Codes', path: '/masters/charge-codes' },
-      { id: 'haulier-charge-terms', label: 'Haulier Charge Terms', path: '/masters/haulier-charge-terms' },
-      { id: 'seal-series', label: 'Seal Series', path: '/masters/seal-series' },
+      { id: 'customers', label: 'Customers', path: '/masters/customers', needsPermission: RIGHTS.customer.view },
+      { id: 'lines', label: 'Shipping Lines', path: '/masters/lines', needsPermission: RIGHTS.line.view },
+      { id: 'vessels', label: 'Vessels & Voyages', path: '/masters/vessels', needsPermission: RIGHTS.vessel.view },
+      { id: 'vessel-schedule', label: 'Vessel Call Schedule', path: '/masters/vessels/schedule', needsPermission: RIGHTS.vesselCall.view },
+      { id: 'container-types', label: 'ISO Container Types', path: '/masters/container-types', needsPermission: RIGHTS.containerType.view },
+      { id: 'order-types', label: 'Work Order Types', path: '/masters/order-types', needsPermission: RIGHTS.orderType.view },
+      { id: 'charge-codes', label: 'Charge Codes', path: '/masters/charge-codes', needsPermission: RIGHTS.chargeCode.view },
+      { id: 'haulier-charge-terms', label: 'Haulier Charge Terms', path: '/masters/haulier-charge-terms', needsPermission: RIGHTS.haulierTerm.view },
+      { id: 'seal-series', label: 'Seal Series', path: '/masters/seal-series', needsPermission: RIGHTS.seal.view },
       // HIDDEN 2026-05-13 — facility & yard hierarchy is now owned by the
       // visual editor at Configuration → Yard Zones & Blocks, which covers
       // both the registry and the spatial layout. Page file kept on disk.
       // { id: 'locations', label: 'Facility & Yard Locations', path: '/masters/locations' },
       { id: 'countries', label: 'Countries', path: '/masters/countries' },
-      { id: 'ports', label: 'Ports & Locations (UN/LOCODE)', path: '/masters/ports' },
-      { id: 'commodities', label: 'Commodity / HS Codes', path: '/masters/commodities' },
-      { id: 'holds', label: 'Holds & Remarks', path: '/masters/holds' },
+      { id: 'ports', label: 'Ports & Locations (UN/LOCODE)', path: '/masters/ports', needsPermission: RIGHTS.port.view },
+      { id: 'commodities', label: 'Commodity / HS Codes', path: '/masters/commodities', needsPermission: RIGHTS.commodity.view },
+      { id: 'holds', label: 'Holds & Remarks', path: '/masters/holds', needsPermission: RIGHTS.holdCode.view },
+      // Two View rights (code lists & mappings / grades, conditions & survey) and
+      // the tax, movement and service-type tabs need none: the page hides its
+      // own tabs, so the entry carries no single right.
       { id: 'lookups', label: 'Reference Codes', path: '/masters/lookups' },
     ]
   },
@@ -335,6 +343,11 @@ const NAV: NavModule[] = [
 
 // Only the screens Gecko serves (src/lib/edition.ts). Modules left empty drop out.
 // Full edition: NAV unchanged.
+//
+// SUPERSEDED IN PART (owner 2026-12-26, one right per button): every page now
+// has a View right of its own, so entries carry it as `needsPermission` and a
+// role without it does not see the link. The reasoning below still holds for
+// what decides whether a screen SHIPS (the edition), and for buttons.
 //
 // WHY THE MENU IS NOT FILTERED BY PERMISSION. The obvious idea is to hang a
 // required permission off each entry and let roles hide the rest. It does not

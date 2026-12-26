@@ -3,6 +3,7 @@ import React from 'react';
 import Link from 'next/link';
 import { Icon } from '@/components/ui/Icon';
 import { useSession } from '@/lib/auth/session';
+import { RIGHTS } from '@/lib/auth/rights';
 import { isPathAvailable } from '@/lib/edition';
 
 /**
@@ -25,47 +26,47 @@ const GROUPS: { title: string; tiles: Tile[] }[] = [
   {
     title: 'Parties',
     tiles: [
-      { href: '/masters/customers', label: 'Customers', icon: 'user', desc: 'Every party — customers, lines, hauliers — with tax id, branch and contacts.', view: ['mdm.party.view'] },
-      { href: '/masters/lines', label: 'Shipping Lines', icon: 'anchor', desc: 'Line operators and the agents that act for them: SCAC, SMDG, EDI.', view: ['mdm.party.view'] },
-      { href: '/masters/seal-series', label: 'Seal Series', icon: 'lock', desc: 'The seal numbers each line has handed a depot.', view: ['mdm.party.view'] },
+      { href: '/masters/customers', label: 'Customers', icon: 'user', desc: 'Every party — customers, lines, hauliers — with tax id, branch and contacts.', view: [RIGHTS.customer.view] },
+      { href: '/masters/lines', label: 'Shipping Lines', icon: 'anchor', desc: 'Line operators and the agents that act for them: SCAC, SMDG, EDI.', view: [RIGHTS.line.view] },
+      { href: '/masters/seal-series', label: 'Seal Series', icon: 'lock', desc: 'The seal numbers each line has handed a depot.', view: [RIGHTS.seal.view] },
     ],
   },
   {
     title: 'Logistics',
     tiles: [
-      { href: '/masters/vessels', label: 'Vessels', icon: 'ship', desc: 'Vessels by code, IMO, call sign and operator — and their schedule.', view: ['mdm.logistics.view'] },
-      { href: '/masters/ports', label: 'Ports', icon: 'anchor', desc: 'Ports of loading, discharge and destination, by UN/LOCODE.', view: ['mdm.logistics.view'] },
-      { href: '/masters/locations', label: 'Locations', icon: 'mapPin', desc: 'Factories, warehouses, estates and port terminals boxes go to.', view: ['mdm.logistics.view'] },
-      { href: '/masters/commodities', label: 'Commodities', icon: 'packageOpen', desc: 'Cargo by HS code, with its DG class and reefer range.', view: ['mdm.logistics.view'] },
+      { href: '/masters/vessels', label: 'Vessels', icon: 'ship', desc: 'Vessels by code, IMO, call sign and operator — and their schedule.', view: [RIGHTS.vessel.view] },
+      { href: '/masters/ports', label: 'Ports', icon: 'anchor', desc: 'Ports of loading, discharge and destination, by UN/LOCODE.', view: [RIGHTS.port.view] },
+      { href: '/masters/locations', label: 'Locations', icon: 'mapPin', desc: 'Factories, warehouses, estates and port terminals boxes go to.', view: [RIGHTS.location.view] },
+      { href: '/masters/commodities', label: 'Commodities', icon: 'packageOpen', desc: 'Cargo by HS code, with its DG class and reefer range.', view: [RIGHTS.commodity.view] },
     ],
   },
   {
     title: 'Equipment',
     tiles: [
-      { href: '/masters/container-types', label: 'Container Types', icon: 'box', desc: 'The tenant\'s equipment types and the ISO 6346 codes that resolve to them.', view: ['mdm.equipment.view'] },
-      { href: '/masters/holds', label: 'Holds', icon: 'lock', desc: 'The kinds of hold a box can carry — what each stops, and who may lift it.', view: ['mdm.equipment.view'] },
+      { href: '/masters/container-types', label: 'Container Types', icon: 'box', desc: 'The tenant\'s equipment types and the ISO 6346 codes that resolve to them.', view: [RIGHTS.containerType.view] },
+      { href: '/masters/holds', label: 'Holds', icon: 'lock', desc: 'The kinds of hold a box can carry — what each stops, and who may lift it.', view: [RIGHTS.holdCode.view] },
     ],
   },
   {
     title: 'Commercial',
     tiles: [
-      { href: '/masters/charge-codes', label: 'Charge Codes', icon: 'tag', desc: 'What is billed, to whom and on which terms.', view: ['mdm.commercial.view'] },
-      { href: '/masters/order-types', label: 'Order Types', icon: 'clipboardList', desc: 'Booking types: their movements, gate rules and charges.', view: ['mdm.commercial.view'] },
+      { href: '/masters/charge-codes', label: 'Charge Codes', icon: 'tag', desc: 'What is billed, to whom and on which terms.', view: [RIGHTS.chargeCode.view] },
+      { href: '/masters/order-types', label: 'Order Types', icon: 'clipboardList', desc: 'Booking types: their movements, gate rules and charges.', view: [RIGHTS.orderType.view] },
     ],
   },
   {
     title: 'Reference',
     tiles: [
-      { href: '/masters/lookups', label: 'Lookups', icon: 'database', desc: 'Grades, conditions, movements, service types, tax codes, code lists and mappings.', view: ['mdm.equipment.view', 'mdm.commercial.view', 'mdm.config.view'] },
+      { href: '/masters/lookups', label: 'Lookups', icon: 'database', desc: 'Grades, conditions, movements, service types, tax codes, code lists and mappings.', view: [RIGHTS.equipmentCode.view, RIGHTS.reference.view, 'mdm.commercial.view'] },
       { href: '/masters/countries', label: 'Countries', icon: 'globe', desc: 'ISO 3166 — shared by every tenant, read-only.', view: [] },
     ],
   },
   {
     title: 'Organisation',
     tiles: [
-      { href: '/masters/yards', label: 'Yards', icon: 'layers', desc: 'A depot\'s yards: what they hold and their TEU capacity.', view: [] },
-      { href: '/masters/public-holidays', label: 'Public Holidays', icon: 'calendar', desc: 'Days the depots close or run half a day.', view: ['mdm.org.view'] },
-      { href: '/config/system-params', label: 'System Parameters', icon: 'settings', desc: 'Tenant and depot settings, and how documents are numbered.', view: ['mdm.config.view'] },
+      { href: '/masters/yards', label: 'Yards', icon: 'layers', desc: 'A depot\'s yards: what they hold and their TEU capacity.', view: [RIGHTS.yardLayout.view] },
+      { href: '/masters/public-holidays', label: 'Public Holidays', icon: 'calendar', desc: 'Days the depots close or run half a day.', view: [RIGHTS.holiday.view] },
+      { href: '/config/system-params', label: 'System Parameters', icon: 'settings', desc: 'Tenant and depot settings, and how documents are numbered.', view: [RIGHTS.setting.view] },
     ],
   },
 ];

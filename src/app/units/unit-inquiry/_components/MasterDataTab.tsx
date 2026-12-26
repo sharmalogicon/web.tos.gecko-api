@@ -21,6 +21,7 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Modal } from '@/components/ui/Modal';
 import Link from 'next/link';
 import { type CorrectNumberBlock } from '@/lib/api/container-story';
+import { READ_ONLY_NOTE } from '@/lib/auth/rights';
 
 /** What a size change does, said under the field and in the confirm (KORAKIT hotfix 2026-12-16). */
 const SIZE_CHANGE_NOTE = 'Saving changes the size everywhere: the box in the yard, its gate-in EIR and its open bookings. '
@@ -47,7 +48,7 @@ const SIZE_CHANGE_NOTE = 'Saving changes the size everywhere: the box in the yar
  */
 
 export function MasterDataTab({
-  containerNo, registry, registryError, canView, canEdit, canCorrectNumber, correctNumberBlock,
+  containerNo, registry, registryError, canView, canEdit, canSave, canRenumber, canCorrectNumber, correctNumberBlock,
   onSaved, onRenumberBlocked, onRenumbered, inYard, onSizeChanged,
 }: {
   /** The box is standing in the yard (open stay): a size change asks first. */
@@ -62,7 +63,12 @@ export function MasterDataTab({
   registry: RegistryRow | null;
   registryError: number | null;
   canView: boolean;
+  /** `tos.container.edit`: open the details for editing. */
   canEdit: boolean;
+  /** `tos.container.save`: store them. Edit without Save opens read-only with READ_ONLY_NOTE. */
+  canSave: boolean;
+  /** `tos.container.renumber`: the Correct button beside the number. */
+  canRenumber: boolean;
   /** From the story: the API's word on whether the number may be corrected now. */
   canCorrectNumber: boolean;
   correctNumberBlock: CorrectNumberBlock | null;
@@ -92,7 +98,9 @@ export function MasterDataTab({
     return <div className="gecko-cell-meta">{registryError ? 'The registry could not be read.' : 'Reading the registry…'}</div>;
   }
   return (
-    <MasterForm_ registry={registry} canEdit={canEdit}
+    <MasterForm_ registry={registry} canEdit={canEdit && canSave}
+      readOnlyNote={canEdit && !canSave ? READ_ONLY_NOTE : 'Read-only — you cannot edit container details.'}
+      canRenumber={canRenumber}
       canCorrectNumber={canCorrectNumber} correctNumberBlock={correctNumberBlock}
       onSaved={onSaved} onRenumberBlocked={onRenumberBlocked} onRenumbered={onRenumbered}
       inYard={inYard} onSizeChanged={onSizeChanged} />
@@ -100,10 +108,14 @@ export function MasterDataTab({
 }
 
 function MasterForm_({
-  registry, canEdit, canCorrectNumber, correctNumberBlock, onSaved, onRenumberBlocked, onRenumbered,
+  registry, canEdit, readOnlyNote, canRenumber, canCorrectNumber, correctNumberBlock, onSaved, onRenumberBlocked, onRenumbered,
   inYard, onSizeChanged,
 }: {
+  /** Editable: holds both edit and save. */
   registry: RegistryRow; canEdit: boolean;
+  /** What a read-only form says about itself. */
+  readOnlyNote: string;
+  canRenumber: boolean;
   inYard: boolean;
   onSizeChanged: () => void;
   canCorrectNumber: boolean;
@@ -192,7 +204,7 @@ function MasterForm_({
       <section className="gecko-cm-section">
         <div className="gecko-cm-section-head">
           <div className="gecko-eyebrow">Container information</div>
-          {!canEdit && <span className="gecko-cm-readonly">Read-only — you do not have <code className="gecko-code">mdm.equipment.manage</code>.</span>}
+          {!canEdit && <span className="gecko-cm-readonly">{readOnlyNote}</span>}
         </div>
 
         <FormGrid columns={3}>
@@ -210,14 +222,16 @@ function MasterForm_({
               :"Not an ordinary field: correcting it moves the box's whole history with it."}>
             <div className="gecko-cm-locked">
               <input className="gecko-input gecko-mono" value={formatContainerNo(registry.containerNo)} readOnly disabled />
-              <button type="button" className="gecko-btn gecko-btn-outline gecko-btn-sm"
-                disabled={!canEdit || !canCorrectNumber || saving}
-                title={!canEdit ? 'Needs mdm.equipment.manage'
-                  : !canCorrectNumber ? (correctNumberBlock?.message ?? 'The number cannot be corrected now')
-                  : 'Correct a mis-keyed number'}
-                onClick={() => setRenumbering(true)}>
-                <Icon name="edit" size={13} /> Correct
-              </button>
+              {/* Its own right (tos.container.renumber), apart from editing the details. */}
+              {canRenumber && (
+                <button type="button" className="gecko-btn gecko-btn-outline gecko-btn-sm"
+                  disabled={!canCorrectNumber || saving}
+                  title={!canCorrectNumber ? (correctNumberBlock?.message ?? 'The number cannot be corrected now')
+                    : 'Correct a mis-keyed number'}
+                  onClick={() => setRenumbering(true)}>
+                  <Icon name="edit" size={13} /> Correct
+                </button>
+              )}
             </div>
           </Field>
 

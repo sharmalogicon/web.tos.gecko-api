@@ -26,30 +26,34 @@ import { apiSend } from './client';
 import { useApi } from './use-api';
 import type { RegistryContainer } from './container-story';
 import type { ApiError } from './problem';
+import { RIGHTS } from '@/lib/auth/rights';
 
 // ─── permissions ──────────────────────────────────────────────────────────────
 
 export const MASTER_PERMISSIONS = {
-  /** Read the registry row. */
+  /** Read the registry row (an API read right, unchanged). */
   view: 'mdm.equipment.view',
-  /** Change it, and renumber the box. Tenant-wide — a branch grant is not enough. */
-  manage: 'mdm.equipment.manage',
+  /** Open the container details and fixed ports for editing. */
+  edit: RIGHTS.container.edit,
+  /** Store them. Without it the form is read-only (READ_ONLY_NOTE). */
+  save: RIGHTS.container.save,
+  /** Correct a mis-keyed container number. */
+  renumber: RIGHTS.container.renumber,
+  /** Change a standing box's condition or grade — checked at the VISIT's branch. */
+  condition: RIGHTS.container.condition,
+  /** Change a standing box's EMR remarks — checked at the VISIT's branch. */
+  emr: RIGHTS.container.emr,
   /** Place a hold on the box. */
-  holdApply: 'tos.hold.apply',
+  holdApply: RIGHTS.hold.apply,
+  /** Move the box inside the depot. */
+  move: RIGHTS.yard.move,
+  /** Tick or untick "Skip Elec Charges" on a standing box, at the visit's branch. */
+  skipPowerCharge: RIGHTS.gate.skipPower,
   /**
-   * Change a standing box's condition or EMR remarks.
-   *
-   * New on 2026-10-12 and NOT a gate permission: TENANT_OWNER, OPS_MANAGER and
-   * YARD_PLANNER hold it, gate clerks get 403. It is checked at the VISIT's
-   * branch, so a planner who covers one depot cannot mark a box at another.
+   * Register or delete a container in the equipment pool: the one place that
+   * stays on the old `mdm.equipment.manage` on purpose.
    */
-  yardManage: 'tos.yard.manage',
-  /**
-   * Tick or untick "Skip Elec Charges" on a standing box. The gate clerk's own
-   * permission (it is ticked at the gate in the first place), checked at the
-   * visit's branch.
-   */
-  skipPowerCharge: 'tos.gate.create',
+  register: RIGHTS.legacy.equipmentManage,
 } as const;
 
 // ─── the registry row, as the PUT needs it ────────────────────────────────────
@@ -409,8 +413,8 @@ export interface RenumberResult {
 /**
  * Correct a mis-keyed container number, moving the box's whole history with it.
  *
- * A TOS endpoint, NOT a master-data one, even though it needs
- * `mdm.equipment.manage`: the stays, EIRs, surveys, coupons and the registry
+ * A TOS endpoint, NOT a master-data one, even though it is about the
+ * registry (`tos.container.renumber`): the stays, EIRs, surveys, coupons and the registry
  * row all have to move together, and master data cannot call TOS. TOS moves its
  * own rows, calls the registry last, and rolls everything back if the registry
  * refuses. Revenue follows through the outbox a second or two later.

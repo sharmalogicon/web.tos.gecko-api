@@ -9,9 +9,13 @@ import { receiptsOf, type TruckInVisit } from './truck-in';
 
 /** What the clerk may do with one truck-in, worked out once per user and depot. */
 export interface TruckInRights {
-  /** revenue.cash.collect: the receipt and coupon PDFs answer 403 without it. */
+  /** revenue.cash.collect: reading the truck's receipts (links, the delete dialog). */
+  mayReadReceipts: boolean;
+  /** revenue.receipt.print: reprint the receipt and coupon. */
   mayPrintReceipts: boolean;
-  /** tos.gate.override: Delete. */
+  /** tos.gate.print: reprint the truck-in form. */
+  mayPrintTruckIn: boolean;
+  /** tos.gate.truckin.delete: Delete. */
   mayDelete: boolean;
 }
 
@@ -48,9 +52,11 @@ export function TruckInActions({ visit, rights, waiting, layout, onView, onDelet
   };
 
   const items: { key: string; label: React.ReactNode; run: () => void; danger?: boolean }[] = [
-    { key: 'truck-in', label: 'Reprint truck-in form',
-      run: () => void print('truck-in', `/api/tos/gate/visits/${visit.truckVisitId}/truck-in.pdf`,
-        `${visit.visitNo}-truck-in.pdf`, 'Truck-in form not printed') },
+    ...(rights.mayPrintTruckIn
+      ? [{ key: 'truck-in', label: 'Reprint truck-in form',
+        run: () => void print('truck-in', `/api/tos/gate/visits/${visit.truckVisitId}/truck-in.pdf`,
+          `${visit.visitNo}-truck-in.pdf`, 'Truck-in form not printed') }]
+      : []),
     ...receipts.flatMap(r => {
       const which = receipts.length > 1 ? <> <span className="gecko-text-mono">{r.receiptNo}</span></> : null;
       return [

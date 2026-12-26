@@ -8,6 +8,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useApi } from '@/lib/api/use-api';
 import { useSession } from '@/lib/auth/session';
+import { READ_ONLY_NOTE, RIGHTS } from '@/lib/auth/rights';
 import { ApiError } from '@/lib/api/problem';
 import {
   chargeCodePath, deleteChargeCode, replaceVariants, updateChargeCode, useCommercialVocabulary,
@@ -55,9 +56,11 @@ export default function ChargeCodeDetailPage() {
   const code = (() => { try { return decodeURIComponent(params.code); } catch { return params.code; } })();
   const router = useRouter();
   const { toast } = useToast();
-  const { user } = useSession();
-  // Tenant-wide only: the endpoints use RequirePermission, so a branch grant does not count.
-  const canManage = user?.permissions.includes('mdm.commercial.manage') ?? false;
+  const { can } = useSession();
+  // One right per button: Edit opens on .edit, its Save needs .save; Delete is .delete.
+  const canEdit = can(RIGHTS.chargeCode.edit);
+  const canSave = can(RIGHTS.chargeCode.save);
+  const canDelete = can(RIGHTS.chargeCode.delete);
 
   const { data, error, loading, reload } = useApi<ChargeCodeDetail>(chargeCodePath(code));
   const { data: vocabulary, error: vocabularyError } = useCommercialVocabulary();
@@ -189,17 +192,24 @@ export default function ChargeCodeDetailPage() {
           <div className="gecko-cell-primary">{c.descriptionEn}</div>
           {c.descriptionLocal && <div lang="th" className="gecko-cell-meta">{c.descriptionLocal}</div>}
         </div>
-        {canManage && mode === 'view' && (
+        {(canEdit || canDelete) && mode === 'view' && (
           <div className="gecko-row gecko-row-wrap">
-            <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={() => begin('fields')} disabled={busy}>
-              <Icon name="edit" size={15} /> Edit
-            </button>
-            <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={toggleActive} disabled={busy}>
-              <Icon name={c.isActive ? 'eyeOff' : 'check'} size={15} /> {c.isActive ? 'Deactivate' : 'Reactivate'}
-            </button>
-            <button className="gecko-btn gecko-btn-ghost gecko-btn-sm" onClick={() => setConfirmDelete(true)} disabled={busy}>
-              <Icon name="trash" size={15} /> Delete
-            </button>
+            {canEdit && (
+              <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={() => begin('fields')} disabled={busy}>
+                <Icon name="edit" size={15} /> Edit
+              </button>
+            )}
+            {/* Deactivating is an edit that saves at once: .edit and .save. */}
+            {canEdit && canSave && (
+              <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={toggleActive} disabled={busy}>
+                <Icon name={c.isActive ? 'eyeOff' : 'check'} size={15} /> {c.isActive ? 'Deactivate' : 'Reactivate'}
+              </button>
+            )}
+            {canDelete && (
+              <button className="gecko-btn gecko-btn-ghost gecko-btn-sm" onClick={() => setConfirmDelete(true)} disabled={busy}>
+                <Icon name="trash" size={15} /> Delete
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -227,13 +237,18 @@ export default function ChargeCodeDetailPage() {
         <div className="gecko-form-section-title">Charge code</div>
         {mode === 'fields' && form ? (
           <>
-            <ChargeCodeForm value={form} onChange={setForm} vocabulary={vocabulary}
-              localErrors={fieldErrors} apiError={actionError} mode="edit" />
+            <fieldset className="gecko-readonly-fieldset" disabled={!canSave}>
+              <ChargeCodeForm value={form} onChange={setForm} vocabulary={vocabulary}
+                localErrors={fieldErrors} apiError={actionError} mode="edit" />
+            </fieldset>
             <div className="gecko-row gecko-row-right">
-              <button className="gecko-btn gecko-btn-outline" onClick={cancel} disabled={busy}>Cancel</button>
-              <button className="gecko-btn gecko-btn-primary" onClick={saveFields} disabled={busy}>
-                <Icon name="save" size={16} /> {busy ? 'Saving…' : 'Save changes'}
-              </button>
+              {!canSave && <span className="gecko-cell-meta">{READ_ONLY_NOTE}</span>}
+              <button className="gecko-btn gecko-btn-outline" onClick={cancel} disabled={busy}>{canSave ? 'Cancel' : 'Close'}</button>
+              {canSave && (
+                <button className="gecko-btn gecko-btn-primary" onClick={saveFields} disabled={busy}>
+                  <Icon name="save" size={16} /> {busy ? 'Saving…' : 'Save changes'}
+                </button>
+              )}
             </div>
           </>
         ) : (
@@ -254,7 +269,7 @@ export default function ChargeCodeDetailPage() {
             <div className="gecko-form-section-title">Billing</div>
             <div className="gecko-form-section-desc">Who pays, on what terms, with which tax — one row per payer and term. The price is set in a tariff.</div>
           </div>
-          {canManage && mode === 'view' && (
+          {canEdit && mode === 'view' && (
             <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={() => begin('variants')} disabled={busy}>
               <Icon name="edit" size={15} /> Edit billing
             </button>
@@ -263,12 +278,17 @@ export default function ChargeCodeDetailPage() {
 
         {mode === 'variants' ? (
           <>
-            <VariantsEditor rows={rows} onChange={setRows} vocabulary={vocabulary} localErrors={rowErrors} apiError={actionError} />
+            <fieldset className="gecko-readonly-fieldset" disabled={!canSave}>
+              <VariantsEditor rows={rows} onChange={setRows} vocabulary={vocabulary} localErrors={rowErrors} apiError={actionError} />
+            </fieldset>
             <div className="gecko-row gecko-row-right">
-              <button className="gecko-btn gecko-btn-outline" onClick={cancel} disabled={busy}>Cancel</button>
-              <button className="gecko-btn gecko-btn-primary" onClick={saveVariants} disabled={busy}>
-                <Icon name="save" size={16} /> {busy ? 'Saving…' : 'Save billing'}
-              </button>
+              {!canSave && <span className="gecko-cell-meta">{READ_ONLY_NOTE}</span>}
+              <button className="gecko-btn gecko-btn-outline" onClick={cancel} disabled={busy}>{canSave ? 'Cancel' : 'Close'}</button>
+              {canSave && (
+                <button className="gecko-btn gecko-btn-primary" onClick={saveVariants} disabled={busy}>
+                  <Icon name="save" size={16} /> {busy ? 'Saving…' : 'Save billing'}
+                </button>
+              )}
             </div>
           </>
         ) : (

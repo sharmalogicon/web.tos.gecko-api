@@ -46,7 +46,8 @@ import {
   type BookingStatement, type StatementRow,
 } from '@/lib/api/charges';
 import type { InvoiceTerm } from './_components/SendToMenu';
-import { CASH_BILL_PERMISSION } from '@/lib/api/cash-bills';
+import { RIGHTS } from '@/lib/auth/rights';
+import { AccessPending } from '@/components/ui/AccessPending';
 import { ChargeDetailModal } from './_components/ChargeDetailModal';
 import { MoneyCards } from './_components/MoneyCards';
 import { SendToMenu, type InvoiceSendAction } from './_components/SendToMenu';
@@ -133,20 +134,34 @@ function Statement() {
   const [menu, setMenu] = useState(false);
 
   const { toast } = useToast();
-  const { user } = useSession();
+  const { can, canAt, permissionsReady } = useSession();
   const { branch } = useFacility();
-  const perms = user?.permissions ?? [];
-  const mayEdit = perms.includes('revenue.charge.waive') || perms.includes('revenue.charge.override');
-  // revenue.invoice.issue is NEW (2026-10-07). Without it the send answers 403,
-  // so the button is not offered — a clerk should never be shown an action the
-  // server will refuse.
-  const mayInvoice = perms.includes('revenue.invoice.issue');
-  // Taking the money is a different permission from sending an invoice: a cash
-  // clerk has one and not the other, so the menu offers only what they may do.
-  const mayCashBill = perms.includes(CASH_BILL_PERMISSION);
 
   const statement = useApi<BookingStatement>(orderNo ? statementPath(orderNo) : null);
   const s = orderNo ? statement.data : null;
+
+  /**
+   * ONE RIGHT PER BUTTON (src/lib/auth/rights.ts). Billing is depot data, so
+   * each button is asked at the booking's own depot (the current one until the
+   * statement is read). A clerk is never shown an action the server refuses.
+   */
+  const at = s?.branchId ?? branch?.branchId ?? null;
+  const mayView = can(RIGHTS.charge.view);
+  const mayPrint = canAt(RIGHTS.charge.statementPrint, at);
+  const mayVas = canAt(RIGHTS.charge.vas, at);
+  const mayManual = canAt(RIGHTS.charge.manual, at);
+  const mayPrice = canAt(RIGHTS.charge.price, at);
+  const mayLock = canAt(RIGHTS.charge.lock, at);
+  const mayRegenerate = canAt(RIGHTS.charge.regenerate, at);
+  const mayWaive = canAt(RIGHTS.charge.waive, at);
+  /** The Actions menu: shown when any of its writes is allowed. */
+  const mayActions = mayManual || mayWaive || mayRegenerate;
+  /** The row's Edit opens the charge panel: price, waive or lock. */
+  const mayEdit = mayPrice || mayWaive || mayLock;
+  // Sending an invoice and taking the money are different rights: a cash clerk
+  // has one and not the other, so the menu offers only what they may do.
+  const mayInvoice = canAt(RIGHTS.invoice.issue, at);
+  const mayCashBill = canAt(RIGHTS.cash.collect, at);
   /**
    * The order type's VAS offered on the statement, priced per box (owner
    * 2026-12-15). No options — or an API that predates the menu — and the
@@ -379,9 +394,11 @@ function Statement() {
         <div className="gecko-toolbar">
           {orderNo && (
             <>
-              <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={exportCsv} disabled={!s}>
-                <Icon name="download" size={14} /> Export
-              </button>
+              {mayPrint && (
+                <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={exportCsv} disabled={!s}>
+                  <Icon name="download" size={14} /> Export
+                </button>
+              )}
               {/* `useApi` keeps the rows on screen while it re-reads, so a
                   refresh that changes nothing looked exactly like a refresh
                   that never fired. The button has to say it went. */}
@@ -415,8 +432,16 @@ function Statement() {
         </div>
       </form>
 
+      {/* No revenue.charge.view: said only once the rights are known. */}
+      {permissionsReady && !mayView && (
+        <div role="status" className="gecko-alert gecko-alert-warning">
+          <Icon name="lock" size={16} />
+          <span>You do not have permission to view charges.</span>
+        </div>
+      )}
+
       {/* VIEW A — the register */}
-      {!orderNo && <StatementRegister onOpen={open} />}
+      {!orderNo && (mayView ? <StatementRegister onOpen={open} /> : !permissionsReady && <AccessPending />)}
 
       {orderNo && <ErrorBanner error={statement.error} />}
 
@@ -458,8 +483,8 @@ function Statement() {
 
               {/* Beside the Actions menu that holds "Add a charge". Shown when the
                   order type offers any VAS on the statement; greyed when this
-                  user may look but not add (charge override or cash collect). */}
-              {vas && vas.options.length > 0 && (
+                  user may look but not add. Hidden without revenue.charge.vas. */}
+              {mayVas && vas && vas.options.length > 0 && (
                 <button className="gecko-btn gecko-btn-outline gecko-btn-sm" disabled={!vas.canChange}
                   title={vas.canChange ? 'Add the order type\'s value-added services to boxes'
                     : 'Adding a VAS needs the statement\'s charge right or the cash counter\'s'}
@@ -468,7 +493,7 @@ function Statement() {
                 </button>
               )}
 
-              {mayEdit && (
+              {mayActions && (
                 <div className="gecko-sendto">
                   <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={() => setMenu(v => !v)}>
                     <Icon name="moreHorizontal" size={13} /> Actions <Icon name="chevronDown" size={11} />
@@ -484,15 +509,23 @@ function Statement() {
                           setSelection(selectable.filter(r => isUnpriced({ charge: r.charge, receiptNo: r.receiptNo })));
                           setMenu(false);
                         }} />
-                        <div className="gecko-filter-divider" />
-                        <MenuItem label="Add a charge by hand" onClick={() => { setDialog({ kind: 'add', mode: 'manual' }); setMenu(false); }} />
-                        <MenuItem label="Add a charge to every box" onClick={() => { setDialog({ kind: 'add', mode: 'ADD' }); setMenu(false); }} />
-                        <MenuItem label="Update a charge on every box" onClick={() => { setDialog({ kind: 'add', mode: 'UPDATE' }); setMenu(false); }} />
-                        <div className="gecko-filter-divider" />
-                        <MenuItem label={`Waive the ${selected.length} ticked`} disabled={selected.length === 0}
-                          onClick={() => { setDialog({ kind: 'waive' }); setMenu(false); }} />
-                        <MenuItem label="Regenerate the cost sheet"
-                          onClick={() => { setDialog({ kind: 'regenerate' }); setMenu(false); }} />
+                        {mayManual && (
+                          <>
+                            <div className="gecko-filter-divider" />
+                            <MenuItem label="Add a charge by hand" onClick={() => { setDialog({ kind: 'add', mode: 'manual' }); setMenu(false); }} />
+                            <MenuItem label="Add a charge to every box" onClick={() => { setDialog({ kind: 'add', mode: 'ADD' }); setMenu(false); }} />
+                            <MenuItem label="Update a charge on every box" onClick={() => { setDialog({ kind: 'add', mode: 'UPDATE' }); setMenu(false); }} />
+                          </>
+                        )}
+                        {(mayWaive || mayRegenerate) && <div className="gecko-filter-divider" />}
+                        {mayWaive && (
+                          <MenuItem label={`Waive the ${selected.length} ticked`} disabled={selected.length === 0}
+                            onClick={() => { setDialog({ kind: 'waive' }); setMenu(false); }} />
+                        )}
+                        {mayRegenerate && (
+                          <MenuItem label="Regenerate the cost sheet"
+                            onClick={() => { setDialog({ kind: 'regenerate' }); setMenu(false); }} />
+                        )}
                       </div>
                     </>
                   )}
@@ -673,7 +706,7 @@ function Statement() {
                               </td>
                               <td className="gecko-cell-meta gecko-mono">{move ?? '—'}</td>
                               <td className="gecko-num">
-                                {vas && vas.options.length > 0 && (
+                                {mayVas && vas && vas.options.length > 0 && (
                                   <button type="button" className="gecko-btn gecko-btn-ghost gecko-btn-sm" disabled={!vas.canChange}
                                     title={vas.canChange ? 'Add the order type\'s value-added services to this box'
                                       : 'Adding a VAS needs the statement\'s charge right or the cash counter\'s'}
@@ -790,7 +823,8 @@ function Statement() {
 
       {/* Dialogs */}
       {dialog?.kind === 'charge' && (
-        <ChargeDetailModal key={dialog.row.charge.chargeId} row={dialog.row} onClose={() => setDialog(null)} onDone={done} />
+        <ChargeDetailModal key={dialog.row.charge.chargeId} row={dialog.row}
+          allow={{ price: mayPrice, waive: mayWaive, lock: mayLock }} onClose={() => setDialog(null)} onDone={done} />
       )}
       {dialog?.kind === 'add' && s && (
         <ChargeAddModal mode={dialog.mode} orderNo={s.orderNo} rows={all} chargeCodes={chargeCodes ?? []}

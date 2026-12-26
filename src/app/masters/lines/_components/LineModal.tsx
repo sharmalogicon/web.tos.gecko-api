@@ -11,6 +11,7 @@ import {
   type LineRole, type SaveShippingLineRequest, type ShippingLine,
 } from '@/lib/api/shipping-lines';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
+import { READ_ONLY_NOTE } from '@/lib/auth/rights';
 
 interface LineForm extends Omit<SaveShippingLineRequest, 'rowVersion'> {
   nameEn: string;
@@ -57,7 +58,7 @@ const sectionHead = (title: string) => (
 
 /**
  * New / edit a shipping line. `line` null = new. `readOnly` for a viewer without
- * mdm.party.manage: the same form, nothing to save.
+ * mdm.line.edit + mdm.line.save: the same form, nothing to save.
  */
 export function LineModal({ line, readOnly, onClose, onSaved }: {
   line: ShippingLine | null; readOnly: boolean; onClose: () => void; onSaved: () => void;
@@ -259,7 +260,7 @@ export function LineModal({ line, readOnly, onClose, onSaved }: {
 
         <div className="gecko-row gecko-flex-shrink-0" style={{ padding: '14px 24px', borderTop: '1px solid var(--gecko-border)', background: 'var(--gecko-bg-surface)', borderRadius: '0 0 12px 12px', gap: 10 }}>
           <div className="gecko-flex-1" style={{ fontSize: 11, color: 'var(--gecko-text-disabled)' }}>
-            {readOnly ? 'You can view this line; changing it needs party-manage permission.' : isNew ? '* Full Name is required' : ''}
+            {readOnly ? READ_ONLY_NOTE : isNew ? '* Full Name is required' : ''}
           </div>
           <div className="gecko-action-toolbar">
             <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={onClose} disabled={saving}>{readOnly ? 'Close' : 'Cancel'}</button>

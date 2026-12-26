@@ -1,14 +1,14 @@
 "use client";
 import React, { useState } from 'react';
 import { useApi, type Paged } from '@/lib/api/use-api';
-import { useSession } from '@/lib/auth/session';
+import { RIGHTS } from '@/lib/auth/rights';
 import { ApiError } from '@/lib/api/problem';
 import { getParty } from '@/lib/api/parties';
 import {
   CHANNELS, CODE_LISTS_PATH, CODE_MAPPINGS_PATH, MAPPING_DIRECTIONS, MAPPING_TYPES, deleteMapping, saveMapping,
   type CodeListCategory, type CodeMapping,
 } from '@/lib/api/lookups';
-import { EditableTable } from './EditableTable';
+import { EditableTable, useTableRights } from './EditableTable';
 
 const PAGE = 200;
 
@@ -19,7 +19,7 @@ const PAGE = 200;
  * the API takes its id, so the code is looked up before saving.
  */
 export function MappingsTab() {
-  const { can } = useSession();
+  const rights = useTableRights(RIGHTS.reference);
   const [type, setType] = useState('');
   const { data: categories } = useApi<CodeListCategory[]>(CODE_LISTS_PATH);
   const q = new URLSearchParams({ pageSize: String(PAGE) });
@@ -73,7 +73,7 @@ export function MappingsTab() {
         channel: 'ANY', direction: 'INBOUND', externalCode: '', internalCode: '', description: null,
         validFrom: null, validTo: null, isActive: true,
       })}
-      canManage={can('mdm.config.manage')}
+      rights={rights}
       noun="Mapping"
       searchText={m => `${m.externalCode} ${m.internalCode} ${m.mappingType} ${m.codeListCategory ?? ''} ${m.partyCode ?? ''} ${m.description ?? ''}`}
       onSave={save}

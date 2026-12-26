@@ -1,9 +1,9 @@
 "use client";
 import React, { useState } from 'react';
-import { useSession } from '@/lib/auth/session';
+import { RIGHTS } from '@/lib/auth/rights';
 import { useServerList } from '@/lib/api/use-server-list';
 import { PORTS_PATH, PORT_TYPES, TRADE_MODES, deleteCoded, saveCoded, type Port } from '@/lib/api/logistics';
-import { EditableTable } from '../lookups/_components/EditableTable';
+import { EditableTable, useTableRights } from '../lookups/_components/EditableTable';
 
 /**
  * LIVE against gecko_master logistics.port — POL / POD / final destination on
@@ -15,7 +15,7 @@ import { EditableTable } from '../lookups/_components/EditableTable';
  * are gone; partner-specific codes live in Lookups → Mappings.
  */
 export default function PortsPage() {
-  const { can } = useSession();
+  const rights = useTableRights(RIGHTS.port);
   const [country, setCountry] = useState('');
   const [includeInactive, setIncludeInactive] = useState(false);
   const list = useServerList<Port>(PORTS_PATH, { countryCode: country.trim().toUpperCase() || undefined, includeInactive }, 'ports');
@@ -56,7 +56,7 @@ export default function PortsPage() {
           tradeMode: 'INTERNATIONAL', latitude: null, longitude: null, timezone: 'Asia/Bangkok', postcode: null,
           ediMappingCode: null, paperlessCode: null, isActive: true,
         })}
-        canManage={can('mdm.logistics.manage')}
+        rights={rights}
         noun="Port"
         searchText={p => `${p.portCode} ${p.unLocode ?? ''} ${p.portNameEn}`}
         search={list.search}

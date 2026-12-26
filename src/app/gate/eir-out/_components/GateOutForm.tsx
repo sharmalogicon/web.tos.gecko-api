@@ -10,17 +10,17 @@ import { apiGet } from '@/lib/api/client';
 import { ApiError } from '@/lib/api/problem';
 import { useFacility } from '@/lib/api/facility';
 import { useSession } from '@/lib/auth/session';
+import { READ_ONLY_NOTE, RIGHTS } from '@/lib/auth/rights';
 import { AccessPending } from '@/components/ui/AccessPending';
 import { useConditions } from '@/lib/api/lookups';
 import {
-  TOS_PERMISSIONS, preflightPath, shownFindings,
+  preflightPath, shownFindings,
   type GateFinding, type GatePreflight, type TruckVisit,
 } from '@/lib/api/tos';
 import {
   cancelPickup, departVisit, isPlanned, saveTrip,
   type TripRefusalRow, type TripSaveResult, type VisitPickup,
 } from '@/lib/api/gate-trips';
-import { YARD_MANAGE } from '@/lib/api/yard-map';
 import { BoxesOnTop } from '@/components/yard/BoxesOnTop';
 import { GateField } from '../../_components/GateField';
 import { TruckInYardPicker, type OpenVisit } from '../../_components/TruckInYardPicker';
@@ -30,7 +30,6 @@ import {
 } from './gate-out-draft';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
 import { AuditLogSection } from '@/components/audit/AuditLogSection';
-import { WINDOW_PERMISSIONS } from '@/lib/api/window';
 import { truckReceipts, useGateOutReceipts } from './gate-out-receipts';
 import { DateField } from '@/components/ui/DateField';
 import { formatDateTime, instantFromLocalInput, localInputValue } from '@/lib/format';
@@ -62,7 +61,7 @@ const NOTHING_WAITING = 'This truck has no box waiting to be released.';
  * that has gone.
  */
 export function GateOutForm() {
-  const { can, canAt, permissionsReady } = useSession();
+  const { canAt, permissionsReady } = useSession();
   const { branch, branches } = useFacility();
   const router = useRouter();
   const pathname = usePathname();
@@ -70,13 +69,21 @@ export function GateOutForm() {
   const linkedVisit = useSearchParams().get('visit');
   const toast = useToast();
   const branchId = branch?.branchId ?? '';
-  const mayRecord = can(TOS_PERMISSIONS.gateCreate);
-  const mayOverride = can(TOS_PERMISSIONS.gateOverride);
+  /** One right per button (owner 2026-12-26): view opens the page, out.create releases. */
+  const mayView = canAt(RIGHTS.gate.view, branchId);
+  const mayRecord = canAt(RIGHTS.gate.outCreate, branchId);
+  /** "Not going": a supervisor cancels the pick-up. */
+  const mayCancelPickup = canAt(RIGHTS.gate.pickupCancel, branchId);
+  const mayDepart = canAt(RIGHTS.gate.depart, branchId);
+  /** Without it the gate-out time stays read-only and the release uses "now". */
+  const mayBackdate = canAt(RIGHTS.gate.backdate, branchId);
+  const mayPrintEir = canAt(RIGHTS.gate.print, branchId);
+  const mayPrintReceipts = canAt(RIGHTS.receipt.print, branchId);
   /** Digging a box out is the yard's job, not the gate's (yard map Phase 3). */
-  const canMoveYard = canAt(YARD_MANAGE, branchId);
+  const canMoveYard = canAt(RIGHTS.yard.move, branchId);
   const { conditions } = useConditions();
   /** Reprints for a truck still in the yard: its receipts, read off each pick-up's coupon. */
-  const paid = useGateOutReceipts(branchId, canAt(WINDOW_PERMISSIONS.collect, branchId));
+  const paid = useGateOutReceipts(branchId, canAt(RIGHTS.cash.collect, branchId));
   const { reset: resetPaid, resolve: resolvePaid, learn: learnPaid } = paid;
 
   const [truck, setTruck] = useState<GateOutTruck>(blankGateOutTruck);
@@ -124,6 +131,8 @@ export function GateOutForm() {
    * gate-out keyed late off paper. One time for the whole release.
    */
   const [gateAt, setGateAt] = useState(() => localInputValue());
+  /** Did the clerk change the time? When not, no transactionAt is sent: the server uses "now". */
+  const [gateAtChanged, setGateAtChanged] = useState(false);
   /** When this truck came in. A box cannot leave on it before that. */
   const [arrivedAt, setArrivedAt] = useState<string | null>(null);
 
@@ -181,7 +190,7 @@ export function GateOutForm() {
     setError(null);
     setAttempt(null);
     resetPaid();
-    setGateAt(localInputValue());
+    setGateAt(localInputValue()); setGateAtChanged(false);
     noteArrival(v.arrivedAt ?? v.gateInAt ?? null);
   }, [noteArrival, resetPaid]);
 
@@ -252,11 +261,11 @@ export function GateOutForm() {
   // Once per link; again only when the depot changes under a link that was for another one.
   useEffect(() => {
     if (!linkedVisit) { linkTried.current = null; return; }
-    if (!branchId || !mayRecord) return;
+    if (!branchId || !mayView) return;
     const tried = linkTried.current;
     if (tried?.id === linkedVisit && (tried.done || tried.branchId === branchId)) return;
     void openLinked(linkedVisit);
-  }, [branchId, linkedVisit, mayRecord, openLinked]);
+  }, [branchId, linkedVisit, mayView, openLinked]);
 
   /**
    * What the barrier makes of the box the clerk keyed.
@@ -296,7 +305,8 @@ export function GateOutForm() {
       // The visit, not a truck block: this truck is already inside, and
       // naming it again would open a second visit for one arrival.
       truckVisitId: truck.truckVisitId,
-      rows: ready.map(r => releaseToTripRow(r, branchId, instantFromLocalInput(gateAt))),
+      // The time only when the clerk changed it; null means "now" to the server.
+      rows: ready.map(r => releaseToTripRow(r, branchId, gateAtChanged ? instantFromLocalInput(gateAt) : null)),
     }, current.key, signal), { money: false, what: 'released the boxes' });
     if (outcome.kind === 'busy') return;
     // The clerk stopped waiting. The attempt is kept, so Save again replays.
@@ -337,7 +347,7 @@ export function GateOutForm() {
         return got ? { ...r, findings: got.findings ?? [], error: problem } : r;
       }));
     }
-  }, [attempt, branchId, clockIssue, dropLink, gateAt, ready, rowClock, runSave, saveBusy, saving, toast, truck.truckVisitId]);
+  }, [attempt, branchId, clockIssue, dropLink, gateAt, gateAtChanged, ready, rowClock, runSave, saveBusy, saving, toast, truck.truckVisitId]);
 
   /** The truck leaves. Refused while it still has a box to collect. */
   async function depart() {
@@ -375,7 +385,7 @@ export function GateOutForm() {
     dropLink();
     setTruck(blankGateOutTruck());
     setRows([]); setResult(null); setError(null); setAttempt(null);
-    setGateAt(localInputValue()); noteArrival(null);
+    setGateAt(localInputValue()); setGateAtChanged(false); noteArrival(null);
     paid.reset();
   };
 
@@ -384,8 +394,8 @@ export function GateOutForm() {
       No depot is assigned to this account.
     </div>;
   }
-  if (!mayRecord && !permissionsReady) return <AccessPending />;
-  if (!mayRecord) {
+  if (!mayView && !permissionsReady) return <AccessPending />;
+  if (!mayView) {
     return <div className="gecko-card gecko-card-padded gecko-dash-placeholder">
       You do not have permission to record gate moves at this depot.
     </div>;
@@ -423,7 +433,8 @@ export function GateOutForm() {
             <div className="gecko-row gecko-gap-2 gecko-flex-wrap gecko-gateout-head-right">
               <GateOutReprints truckVisitId={truck.truckVisitId} visitNo={truck.visitNo}
                 receipts={truckReceipts(rows, paid.byRow)} resolving={loadingVisit || paid.loading}
-                onRefresh={() => void paid.resolve(truck.truckVisitId, rows)} />
+                onRefresh={() => void paid.resolve(truck.truckVisitId, rows)}
+                mayPrintTruckIn={mayPrintEir} mayPrintReceipts={mayPrintReceipts} />
               <div className="gecko-visit-chip">
                 <Icon name="truck" size={13} />
                 <span className="gecko-text-mono">{truck.visitNo}</span>
@@ -453,11 +464,13 @@ export function GateOutForm() {
           </GateField>
           {/* Back-dating (owner 2026-12-15): no floor, 24-hour, the same box as
               Gate In. Fixed once every box on the truck is released. */}
-          <GateField label="Gate date &amp; time" required span={2} error={timeIssue ?? undefined}>
-            <DateField withTime value={gateAt} disabled={!picked || outstanding.length === 0}
+          <GateField label="Gate date &amp; time" required span={2} error={timeIssue ?? undefined}
+            hint={!mayBackdate && picked && outstanding.length > 0
+              ? 'Saved as the time of release. Dating a move back needs the back-date right.' : undefined}>
+            <DateField withTime value={gateAt} disabled={!picked || outstanding.length === 0 || !mayBackdate}
               max={localInputValue().slice(0, 10)} invalid={!!timeIssue}
               aria-label="Gate out date"
-              onChange={v => { setGateAt(v); setAttempt(null); }} />
+              onChange={v => { setGateAt(v); setGateAtChanged(true); setAttempt(null); }} />
             {picked && longStay && outstanding.length > 0 && (
               <div className="gecko-eirin-finding gecko-eirin-finding-override gecko-gateout-longstay">
                 <Icon name="alertCircle" size={13} />
@@ -520,7 +533,7 @@ export function GateOutForm() {
                       <span className="gecko-cell-meta gecko-text-mono">{r.pickup.orderNo}</span>
                       <span className="gecko-cell-meta">{r.pickup.equipmentTypeCode}</span>
                       <div className="gecko-move-spacer" />
-                      {pay?.kind === 'cash' ? (
+                      {pay?.kind === 'cash' && mayPrintReceipts ? (
                         <RowCouponLink receiptId={pay.receiptId} receiptNo={pay.receiptNo} />
                       ) : pay?.kind === 'credit' ? (
                         <span className="gecko-gateout-credit">Credit</span>
@@ -529,7 +542,7 @@ export function GateOutForm() {
                         <span className="gecko-move-eir">
                           <Icon name="shieldCheck" size={13} />
                           <span className="gecko-text-mono">{r.releasedEirNo}</span>
-                          {r.releasedPdfUrl && (
+                          {r.releasedPdfUrl && mayPrintEir && (
                             <button className="gecko-link gecko-link-button" disabled={printingEir !== null}
                               onClick={() => void printReleasedEir(r.key, r.releasedPdfUrl!, r.releasedEirNo)}>
                               {printingEir === r.key ? 'preparing…' : 'print'}
@@ -541,7 +554,7 @@ export function GateOutForm() {
                           {issues.length ? issues.join(' · ') : 'Ready'}
                         </span>
                       )}
-                      {!done && mayOverride && (
+                      {!done && mayCancelPickup && (
                         <button type="button" className="gecko-btn gecko-btn-ghost gecko-btn-sm"
                           onClick={() => void cancel(r)}>
                           Not going
@@ -626,13 +639,16 @@ export function GateOutForm() {
                   Back to waiting trucks
                 </Link>
               )}
-              {(rows.length === 0 || allReleased || result?.truckLeftAt) && (
+              {mayDepart && (rows.length === 0 || allReleased || result?.truckLeftAt) && (
                 <button className="gecko-btn gecko-btn-outline gecko-btn-sm" disabled={departing}
                   onClick={depart}>
                   <Icon name="truck" size={13} /> {departing ? 'Letting out…' : 'Truck out'}
                 </button>
               )}
-              {outstanding.length > 0 && (
+              {outstanding.length > 0 && !mayRecord && (
+                <span className="gecko-cell-meta">{READ_ONLY_NOTE}</span>
+              )}
+              {outstanding.length > 0 && mayRecord && (
                 <button className="gecko-btn gecko-btn-primary gecko-btn-sm"
                   disabled={saving || ready.length === 0 || !!clockIssue || !!rowClock} onClick={release}>
                   <Icon name="check" size={13} />

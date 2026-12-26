@@ -34,13 +34,15 @@ import {
   type ReeferPower, type ReeferSession,
 } from '@/lib/api/reefer';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
+import { AccessPending } from '@/components/ui/AccessPending';
+import { READ_ONLY_NOTE } from '@/lib/auth/rights';
 
 interface Branch { branchId: string; branchCode: string; displayName: string }
 
 type TabId = 'OPEN' | 'CLOSED';
 
 export default function ReeferPlugLogPage() {
-  const { user, can, branchesFor } = useSession();
+  const { user, can, canAt, branchesFor, permissionsReady } = useSession();
   const [tab, setTab] = useState<TabId>('OPEN');
   const [branchId, setBranchId] = useState('');
   const [fromDay, setFromDay] = useState('');
@@ -49,7 +51,10 @@ export default function ReeferPlugLogPage() {
   const [editing, setEditing] = useState<ReeferSession | null>(null);
   const [voiding, setVoiding] = useState<ReeferSession | null>(null);
 
-  const mayManage = can(REEFER_PERMISSIONS.manage);
+  // One right per button (2026-12-26). The header's Plug in is offered to
+  // anyone who may plug in at some depot; the candidates list is scoped by the API.
+  const mayView = can(REEFER_PERMISSIONS.view);
+  const mayPlugIn = can(REEFER_PERMISSIONS.plugIn);
   const { data: branchRows } = useApiList<Branch>('/api/branches?pageSize=100');
   const mine = new Set(branchesFor(REEFER_PERMISSIONS.view));
   const depots = (branchRows ?? []).filter(b => mine.size === 0 || mine.has(b.branchId));
@@ -80,6 +85,15 @@ export default function ReeferPlugLogPage() {
   const error = list.error ?? open.error;
   const filtered = !!(list.search.trim() || branchId || (tab === 'CLOSED' && (fromDay || toDay)));
 
+  if (!mayView) {
+    return permissionsReady ? (
+      <div role="status" className="gecko-alert gecko-alert-warning">
+        <Icon name="lock" size={16} />
+        <span>You do not have access to the reefer plug log.</span>
+      </div>
+    ) : <AccessPending />;
+  }
+
   return (
     <div className="gecko-page-container">
       {/* Header */}
@@ -106,7 +120,7 @@ export default function ReeferPlugLogPage() {
           <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={reload}>
             <Icon name="refreshCcw" size={14} /> Refresh
           </button>
-          {mayManage && (
+          {mayPlugIn && (
             <Link href="/gate/reefer-ops/new" className="gecko-btn gecko-btn-primary gecko-btn-sm">
               <Icon name="plus" size={14} /> Plug in
             </Link>
@@ -169,7 +183,7 @@ export default function ReeferPlugLogPage() {
             description={tab === 'OPEN'
               ? 'A reefer appears here the moment it is plugged in. It leaves when it is plugged out, or when it goes out of the gate.'
               : 'No closed session matches these filters.'}
-            action={tab === 'OPEN' && mayManage && !filtered
+            action={tab === 'OPEN' && mayPlugIn && !filtered
               ? <Link href="/gate/reefer-ops/new" className="gecko-btn gecko-btn-primary gecko-btn-sm"><Icon name="plus" size={14} /> Plug in a reefer</Link>
               : undefined}
           />
@@ -224,17 +238,23 @@ export default function ReeferPlugLogPage() {
                     </td>
                     <td className="gecko-num"><PowerCell p={powerByVisit.get(s.containerVisitId)} loading={power.loading && !power.error} /></td>
                     <td>
+                      {/* `canManage` is the API's word that ANY of plug out, edit or
+                          delete is allowed here; each button still asks its own right. */}
                       {s.canManage && (
                         <div className="gecko-reefer-actions">
-                          {s.isOpen && (
+                          {s.isOpen && canAt(REEFER_PERMISSIONS.plugOut, s.branchId) && (
                             <button className="gecko-btn gecko-btn-primary gecko-btn-sm" onClick={() => setPluggingOut(s)}>Plug out</button>
                           )}
-                          <button className="gecko-btn gecko-btn-ghost gecko-btn-sm" onClick={() => setEditing(s)} title="Correct times or details">
-                            <Icon name="edit" size={14} />
-                          </button>
-                          <button className="gecko-btn gecko-btn-ghost gecko-btn-sm" onClick={() => setVoiding(s)} title="Delete — entered by mistake">
-                            <Icon name="trash" size={14} />
-                          </button>
+                          {canAt(REEFER_PERMISSIONS.edit, s.branchId) && (
+                            <button className="gecko-btn gecko-btn-ghost gecko-btn-sm" onClick={() => setEditing(s)} title="Correct times or details">
+                              <Icon name="edit" size={14} />
+                            </button>
+                          )}
+                          {canAt(REEFER_PERMISSIONS.delete, s.branchId) && (
+                            <button className="gecko-btn gecko-btn-ghost gecko-btn-sm" onClick={() => setVoiding(s)} title="Delete — entered by mistake">
+                              <Icon name="trash" size={14} />
+                            </button>
+                          )}
                         </div>
                       )}
                     </td>
@@ -251,7 +271,7 @@ export default function ReeferPlugLogPage() {
         <PlugOutModal session={pluggingOut} onClose={() => setPluggingOut(null)} onDone={() => { setPluggingOut(null); reload(); }} />
       )}
       {editing && (
-        <CorrectModal session={editing} onClose={() => setEditing(null)} onDone={() => { setEditing(null); reload(); }} />
+        <CorrectModal session={editing} canSave={canAt(REEFER_PERMISSIONS.save, editing.branchId)} onClose={() => setEditing(null)} onDone={() => { setEditing(null); reload(); }} />
       )}
       {voiding && (
         <VoidModal session={voiding} onClose={() => setVoiding(null)} onDone={() => { setVoiding(null); reload(); }} />
@@ -338,14 +358,16 @@ function asApiError(e: unknown): ApiError {
   return e instanceof ApiError ? e : new ApiError(0, 'Could not reach the Gecko API.');
 }
 
-function Footer({ busy, stale, label, disabled, onClose, onSubmit, onReload, danger }: {
+function Footer({ busy, stale, label, disabled, onClose, onSubmit, onReload, danger, readOnly }: {
   busy: boolean; stale: boolean; label: string; disabled?: boolean; danger?: boolean;
   onClose: () => void; onSubmit: () => void; onReload: () => void;
+  /** No submit at all: the user may look but not save. */
+  readOnly?: boolean;
 }) {
   return (
     <>
-      <button className="gecko-btn gecko-btn-ghost" onClick={onClose} disabled={busy}>Cancel</button>
-      {stale
+      <button className="gecko-btn gecko-btn-ghost" onClick={onClose} disabled={busy}>{readOnly ? 'Close' : 'Cancel'}</button>
+      {readOnly ? null : stale
         ? <button className="gecko-btn gecko-btn-primary" onClick={onReload}>Reload the log</button>
         : <button className={`gecko-btn ${danger ? 'gecko-btn-danger' : 'gecko-btn-primary'}`} onClick={onSubmit} disabled={busy || disabled}>
             {busy ? 'Saving…' : label}
@@ -401,7 +423,13 @@ function PlugOutModal({ session, onClose, onDone }: { session: ReeferSession; on
   );
 }
 
-function CorrectModal({ session, onClose, onDone }: { session: ReeferSession; onClose: () => void; onDone: () => void }) {
+function CorrectModal({ session, canSave, onClose, onDone }: {
+  session: ReeferSession;
+  /** `tos.reefer.save` at the session's depot. Without it the form is read-only. */
+  canSave: boolean;
+  onClose: () => void; onDone: () => void;
+}) {
+  const ro = !canSave;
   const { toast } = useToast();
   const [inAt, setInAt] = useState(toLocalInput(session.pluggedInAt));
   const [outAt, setOutAt] = useState(toLocalInput(session.pluggedOutAt));
@@ -440,38 +468,39 @@ function CorrectModal({ session, onClose, onDone }: { session: ReeferSession; on
   return (
     <Modal isOpen onClose={onClose} title={`Correct session — ${box}`}
            subtitle={session.isOpen ? 'Still plugged in. Plug it out to close it; a correction does not.' : `Closed — ${closeReasonLabel(session.closeReason).toLowerCase()}`}
-           footer={<Footer busy={busy} stale={failure?.status === 409} label="Save correction"
+           footer={<Footer busy={busy} stale={failure?.status === 409} label="Save correction" readOnly={ro}
                            disabled={!inAt || (!session.isOpen && !outAt) || badSetPoint}
                            onClose={onClose} onSubmit={submit} onReload={onDone} />}>
       <div className="gecko-stack" style={{ gap: 14 }}>
+        {ro && <div role="status" className="gecko-alert gecko-alert-info"><Icon name="info" size={16} /><span>{READ_ONLY_NOTE}</span></div>}
         <Failure failure={failure} fields={['pluggedInAt', 'pluggedOutAt', 'plugPointCode', 'setPointC', 'remarks']} />
         <div className="gecko-reefer-form-grid">
           <label className="gecko-form-row">
             <span>Plugged in at *</span>
-            <DateField withTime size="sm" value={inAt} onChange={setInAt} aria-label="Plugged in at" />
+            <DateField withTime size="sm" value={inAt} onChange={setInAt} disabled={ro} aria-label="Plugged in at" />
             <FieldError failure={failure} field="pluggedInAt" />
           </label>
           {!session.isOpen && (
             <label className="gecko-form-row">
               <span>Plugged out at *</span>
-              <DateField withTime size="sm" value={outAt} onChange={setOutAt} aria-label="Plugged out at" />
+              <DateField withTime size="sm" value={outAt} onChange={setOutAt} disabled={ro} aria-label="Plugged out at" />
               <FieldError failure={failure} field="pluggedOutAt" />
             </label>
           )}
           <label className="gecko-form-row">
             <span>Plug point</span>
-            <input className="gecko-input gecko-input-sm" maxLength={20} value={plugPoint} onChange={e => setPlugPoint(e.target.value.toUpperCase())} />
+            <input className="gecko-input gecko-input-sm" maxLength={20} value={plugPoint} disabled={ro} onChange={e => setPlugPoint(e.target.value.toUpperCase())} />
             <FieldError failure={failure} field="plugPointCode" />
           </label>
           <label className="gecko-form-row">
             <span>Set point (°C)</span>
-            <input type="number" step="0.1" min={-40} max={40} className="gecko-input gecko-input-sm" value={setPoint} onChange={e => setSetPoint(e.target.value)} />
+            <input type="number" step="0.1" min={-40} max={40} className="gecko-input gecko-input-sm" value={setPoint} disabled={ro} onChange={e => setSetPoint(e.target.value)} />
             {badSetPoint && <div className="gecko-field-error">Enter a number of degrees.</div>}
             <FieldError failure={failure} field="setPointC" />
           </label>
           <label className="gecko-form-row gecko-form-row-full">
             <span>Remarks</span>
-            <input className="gecko-input gecko-input-sm" maxLength={500} value={remarks} onChange={e => setRemarks(e.target.value)} />
+            <input className="gecko-input gecko-input-sm" maxLength={500} value={remarks} disabled={ro} onChange={e => setRemarks(e.target.value)} />
             <FieldError failure={failure} field="remarks" />
           </label>
         </div>

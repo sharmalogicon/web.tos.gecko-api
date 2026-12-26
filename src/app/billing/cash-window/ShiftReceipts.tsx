@@ -20,8 +20,11 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour: 
  * Collapsed by default: at ~140 receipts a day the list is for the driver who
  * comes back, not for every sale. It re-reads whenever the drawer's count moves.
  */
-export function ShiftReceipts({ shift, onReprint, mayVoid = false, onVoided }: {
-  shift: Shift; onReprint: (receipt: Receipt) => void; mayVoid?: boolean; onVoided?: (receipt: Receipt) => void;
+export function ShiftReceipts({ shift, onReprint, mayVoid = false, mayPrint = false, onVoided }: {
+  shift: Shift; onReprint: (receipt: Receipt) => void; mayVoid?: boolean;
+  /** revenue.receipt.print at the depot: the Reprint button. */
+  mayPrint?: boolean;
+  onVoided?: (receipt: Receipt) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [voiding, setVoiding] = useState<ShiftReceipt | null>(null);
@@ -88,10 +91,12 @@ export function ShiftReceipts({ shift, onReprint, mayVoid = false, onVoided }: {
                       <span className={`gecko-badge gecko-badge-xs ${r.status === 'ISSUED' ? 'gecko-badge-success' : 'gecko-badge-error'}`}>{statusLabel(r.status)}</span>
                     </td>
                     <td style={right}>
-                      <button type="button" className="gecko-btn gecko-btn-sm gecko-btn-outline" disabled={opening !== null}
-                        onClick={() => void reprint(r.receiptId)}>
-                        <Icon name="printer" size={14} /> {opening === r.receiptId ? 'Opening…' : 'Reprint'}
-                      </button>
+                      {mayPrint && (
+                        <button type="button" className="gecko-btn gecko-btn-sm gecko-btn-outline" disabled={opening !== null}
+                          onClick={() => void reprint(r.receiptId)}>
+                          <Icon name="printer" size={14} /> {opening === r.receiptId ? 'Opening…' : 'Reprint'}
+                        </button>
+                      )}
                       {mayVoid && r.status === 'ISSUED' && (
                         <button type="button" className="gecko-btn gecko-btn-sm gecko-btn-danger" style={{ marginLeft: 4 }}
                           onClick={() => setVoiding(r)} title="Delete this receipt">

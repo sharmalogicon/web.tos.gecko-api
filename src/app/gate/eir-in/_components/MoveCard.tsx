@@ -5,11 +5,12 @@ import { Icon } from '@/components/ui/Icon';
 import { useApiList } from '@/lib/api/use-api';
 import { useFacility } from '@/lib/api/facility';
 import {
-  GATE_OVERRIDE, placeInWords, useYardHasSlots, useYardSettings, type YardSuggestionQuery,
+  placeInWords, useYardHasSlots, useYardSettings, type YardSuggestionQuery,
 } from '@/lib/api/yard-map';
 import { SlotPicker } from '@/components/yard/SlotPicker';
 import { BoxesOnTop } from '@/components/yard/BoxesOnTop';
 import { useSession } from '@/lib/auth/session';
+import { RIGHTS } from '@/lib/auth/rights';
 import { useConditions } from '@/lib/api/lookups';
 import { formatContainerNo, shownFindings, type GateFinding } from '@/lib/api/tos';
 import { formatDateTime, formatTime } from '@/lib/format';
@@ -114,9 +115,13 @@ export function MoveCard({
   const { locationMode } = useYardSettings();
   const { canAt } = useSession();
   /** A supervisor may take a slot that breaks the yard's rules, with a reason. */
-  const canOverrideYard = canAt(GATE_OVERRIDE, branchId);
+  const canOverrideYard = canAt(RIGHTS.gate.override, branchId);
   /** Moving the boxes standing on one being collected is the yard's job. */
-  const canMoveYard = canAt('tos.yard.manage', branchId);
+  const canMoveYard = canAt(RIGHTS.yard.move, branchId);
+  /** The "Skip Elec Charges" tick shows only to those who may skip it. */
+  const canSkipPower = canAt(RIGHTS.gate.skipPower, branchId);
+  /** Taking a box another clerk is holding needs its own right. */
+  const canReleaseHold = canAt(RIGHTS.gate.holdRelease, branchId);
   const { conditions } = useConditions();
 
   // useApiList answers null until the first page lands; an empty list renders
@@ -141,8 +146,8 @@ export function MoveCard({
   /* The type changed to a dry box after the tick was set: a hidden tick must
      not still be sent. */
   React.useEffect(() => {
-    if (!reeferBox && move.skipPowerCharge && !move.result) onChange({ skipPowerCharge: false });
-  }, [reeferBox, move.skipPowerCharge, move.result, onChange]);
+    if ((!reeferBox || !canSkipPower) && move.skipPowerCharge && !move.result) onChange({ skipPowerCharge: false });
+  }, [reeferBox, canSkipPower, move.skipPowerCharge, move.result, onChange]);
   /**
    * WHAT THE SERVER SAID AS IT ACCEPTED THE ROW — NO_SEAL and its kind.
    *
@@ -539,7 +544,7 @@ export function MoveCard({
                 Held by {heldElsewhere.heldBy ?? 'another clerk'}
                 {heldElsewhere.expiresAt ? ` until ${formatTime(heldElsewhere.expiresAt)}` : ''}
               </span>
-              {heldElsewhere.canRelease && onReleaseHold && (
+              {heldElsewhere.canRelease && canReleaseHold && onReleaseHold && (
                 <button type="button" className="gecko-btn gecko-btn-outline gecko-btn-sm gecko-boxhold-release"
                   onClick={() => onReleaseHold(heldElsewhere)}>
                   Release
@@ -805,7 +810,7 @@ export function MoveCard({
                   placement, same day). A reefer drop-off only, full or empty,
                   every tenant — no rule here ties it to a tenant or an order
                   type. This block is drop-off only, so a pick-up never shows it. */}
-              {reeferBox && (
+              {reeferBox && canSkipPower && (
                 <label className="gecko-walkin-surveyed"
                   title="Reefer power for this box will not be charged at gate-out.">
                   <input type="checkbox" className="gecko-checkbox" checked={move.skipPowerCharge}
@@ -1188,12 +1193,23 @@ export function MoveCard({
           {(needsDigitReason(move) || needsLateReason(move) || slotOverride) && (
             <Section title="Override">
               <div className="gecko-gate-grid-2">
-                {needsDigitReason(move) && (
-                  <GateField label="Check-digit override reason" required error={err('checkDigitOverrideReason')}>
-                    <input className="gecko-input" maxLength={200} value={move.checkDigitOverrideReason}
-                      onChange={e => onChange({ checkDigitOverrideReason: e.target.value })} />
-                  </GateField>
-                )}
+                {/* Overriding the check digit is the gate override right; without
+                    it the clerk is told who can, not shown a box that answers 403. */}
+                {needsDigitReason(move) && (canOverrideYard
+                  ? (
+                    <GateField label="Check-digit override reason" required error={err('checkDigitOverrideReason')}>
+                      <input className="gecko-input" maxLength={200} value={move.checkDigitOverrideReason}
+                        onChange={e => onChange({ checkDigitOverrideReason: e.target.value })} />
+                    </GateField>
+                  )
+                  : (
+                    <GateField label="Check digit">
+                      <div className="gecko-readonly-value">
+                        Ask a supervisor, or check the number — only someone with the gate override
+                        right can accept a wrong check digit.
+                      </div>
+                    </GateField>
+                  ))}
                 {needsLateReason(move) && (
                   <GateField label="Late gate-in reason" required error={err('lateOverrideReason')}>
                     <input className="gecko-input" maxLength={200} value={move.lateOverrideReason}

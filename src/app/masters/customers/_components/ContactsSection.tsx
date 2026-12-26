@@ -12,7 +12,7 @@ import { ErrorBanner } from '@/components/ui/ErrorBanner';
 
 /**
  * A party's contacts — for a migrated depot mostly tax-invoice addresses.
- * Add / edit / delete need mdm.party.manage; every write carries the contact's
+ * Add / edit / delete need mdm.customer.contact (`canEdit`); every write carries the contact's
  * rowVersion (409 → reload). One default per contact type: ticking Default
  * moves it here from the previous default, server-side.
  */

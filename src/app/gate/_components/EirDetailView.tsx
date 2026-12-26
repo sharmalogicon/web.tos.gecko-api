@@ -9,8 +9,9 @@ import { useApi, type Paged } from '@/lib/api/use-api';
 import { apiDownload, apiSend, saveBlob } from '@/lib/api/client';
 import { ApiError } from '@/lib/api/problem';
 import { useSession } from '@/lib/auth/session';
-import { TOS_PERMISSIONS, formatContainerNo, formatDateTime, type TruckVisit } from '@/lib/api/tos';
-import { WINDOW_PERMISSIONS, formatBaht, visitQuotePath, type VisitQuote } from '@/lib/api/window';
+import { RIGHTS } from '@/lib/auth/rights';
+import { formatContainerNo, formatDateTime, type TruckVisit } from '@/lib/api/tos';
+import { formatBaht, visitQuotePath, type VisitQuote } from '@/lib/api/window';
 import { codeLabel, useCodeList } from '@/lib/api/lookups';
 import { statusLabel } from '@/lib/format';
 import { EIR_PRINT_NOTE, openPdf } from '@/lib/api/open-pdf';
@@ -30,7 +31,8 @@ import { AuditLogSection } from '@/components/audit/AuditLogSection';
  *
  * The move, its seals, the survey of that move with its damages, the photos,
  * the truck visit it came on, and the holds on the box NOW. The printed EIR is
- * the API's PDF. A supervisor (tos.gate.override at this depot) may void it.
+ * the API's PDF. Each button has its own right at this depot (owner 2026-12-26):
+ * print, amend the truck, delete (void).
  */
 export function EirDetailView({ id }: { id: string }) {
   const { can, canAt } = useSession();
@@ -40,34 +42,35 @@ export function EirDetailView({ id }: { id: string }) {
   const surveys = useApi<Paged<Survey>>(e ? `${GATE_API}/surveys?gateTransactionId=${e.gateTransactionId}&pageSize=20` : null);
   const photos = useApi<GateAttachment[]>(e ? attachmentsPath('GATE_TRANSACTION', e.gateTransactionId) : null);
   const visit = useApi<TruckVisit>(e ? `${GATE_API}/visits/${e.truckVisitId}` : null);
-  const holds = useApi<ContainerHolds>(e && can(TOS_PERMISSIONS.holdView) ? `/api/tos/containers/${e.containerNo}/holds` : null);
+  const holds = useApi<ContainerHolds>(e && can(RIGHTS.hold.view) ? `/api/tos/containers/${e.containerNo}/holds` : null);
   // What the whole truck visit was charged — cash taken at the window against
   // credit on an account. 404 simply means the visit's moves cost nothing.
   // Labels for the derived visit mode, as the tenant worded them.
   const pudoModes = useCodeList('PICKUP_DROPOFF_MODE');
   const charges = useApi<VisitQuote>(
-    e && canAt(WINDOW_PERMISSIONS.collect, e.branchId) ? visitQuotePath(e.truckVisitId) : null);
+    e && canAt(RIGHTS.cash.collect, e.branchId) ? visitQuotePath(e.truckVisitId) : null);
   const [voiding, setVoiding] = useState(false);
   /** Bumped after an amend or a void on this screen, so an open audit log re-reads. */
   const [auditKey, setAuditKey] = useState(0);
   const [amending, setAmending] = useState(false);
   /**
-   * Amending a RECORDED gate document is supervisor work, so it takes the same
-   * permission as voiding one rather than the clerk's create right. A voided
+   * Amending the truck (plate, driver, haulier) has its own right. A voided
    * EIR is not edited at all: it is history, and the replacement carries the
    * corrected truck.
    */
   const mayAmend = !!e && e.status !== 'VOIDED' && !!visit.data
-    && canAt(TOS_PERMISSIONS.gateOverride, e.branchId);
+    && canAt(RIGHTS.gate.truckEdit, e.branchId);
   const [printing, setPrinting] = useState(false);
   /** Which of the other documents is being fetched, if any. */
   const [printingDoc, setPrintingDoc] = useState<'truck-in' | 'coupon' | 'receipt' | null>(null);
 
   const register = e?.direction === 'OUT' ? '/gate/eir-out' : '/gate/eir-in';
-  const mayVoid = !!e && e.status !== 'VOIDED' && canAt(TOS_PERMISSIONS.gateOverride, e.branchId);
-  // The coupon is a cash document: without the permission the API answers 403,
-  // so the button is not offered rather than shown and refused.
-  const mayCollect = !!e && canAt(WINDOW_PERMISSIONS.collect, e.branchId);
+  const mayVoid = !!e && e.status !== 'VOIDED' && canAt(RIGHTS.gate.void, e.branchId);
+  /** The EIR and the truck-in form. */
+  const mayPrint = !!e && canAt(RIGHTS.gate.print, e.branchId);
+  // The receipt and coupon print on their own right: without it the API answers
+  // 403, so the button is not offered rather than shown and refused.
+  const mayPrintReceipt = !!e && canAt(RIGHTS.receipt.print, e.branchId);
 
   /**
    * The other two papers a gate clerk hands over.
@@ -124,7 +127,7 @@ export function EirDetailView({ id }: { id: string }) {
   const searchRegister = !!e && !apiKnows && !e.coupon?.receiptNo && (charges.data !== null || charges.error !== null) && quoteNamesNone
     // Asked on the cash right alone: a clerk who took the money may reprint
     // it, and whether the register answers is the API's call, not a guess here.
-    && !!e.orderNo && canAt(WINDOW_PERMISSIONS.collect, e.branchId);
+    && !!e.orderNo && canAt(RIGHTS.cash.collect, e.branchId);
   const registered = useApi<Paged<ReceiptRow>>(searchRegister && e
     ? `${RECEIPTS_LIST_PATH}?branchId=${encodeURIComponent(e.branchId)}`
       + `&from=${dayOf(new Date(new Date(e.transactionAt).getTime() - 86_400_000))}&to=${dayOf(new Date())}`
@@ -229,7 +232,7 @@ export function EirDetailView({ id }: { id: string }) {
           const api = err instanceof ApiError ? err : null;
           if (api?.status === 404) { missing.push(no); continue; }
           refused = api?.status === 403
-            ? `Printing a ${noun} needs the cash-collect permission.`
+            ? `Printing a ${noun} needs the receipt print permission.`
             : api?.title ?? 'Could not reach the Gecko API.';
           break;
         }
@@ -325,6 +328,7 @@ export function EirDetailView({ id }: { id: string }) {
         <div className="gecko-toolbar">
           {/* Enabled on a VOIDED EIR too: it prints with a VOID mark, and a
               clerk asked to show why a move was cancelled needs that paper. */}
+          {mayPrint && (<>
           <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={printEir} disabled={printing}>
             <Icon name="print" size={14} /> {printing ? 'Preparing…' : 'Print EIR (pre-printed form)'}
           </button>
@@ -334,6 +338,7 @@ export function EirDetailView({ id }: { id: string }) {
             <Icon name="download" size={14} />
             {printingDoc === 'truck-in' ? 'Preparing…' : 'Truck-in form'}
           </button>
+          </>)}
           {/* Only where money was taken: a coupon is what the driver spends at
               the barrier, so a visit that was charged nothing has none.
 
@@ -346,7 +351,7 @@ export function EirDetailView({ id }: { id: string }) {
               move, or one billed to an account, has no receipt to print, and a
               button that always answers "nothing to print" teaches a clerk to
               stop believing the toolbar. */}
-          {receiptNosHere.length > 0 && mayCollect && (
+          {receiptNosHere.length > 0 && mayPrintReceipt && (
             <button className="gecko-btn gecko-btn-outline gecko-btn-sm"
               onClick={() => void printDocs(receiptNosHere, 'receipt')} disabled={printingDoc !== null}
               title={receiptNosHere.length === 1
@@ -360,7 +365,7 @@ export function EirDetailView({ id }: { id: string }) {
                   : 'Print receipt'}
             </button>
           )}
-          {receiptNos.length > 0 && mayCollect && (
+          {receiptNos.length > 0 && mayPrintReceipt && (
             <button className="gecko-btn gecko-btn-outline gecko-btn-sm"
               onClick={() => void printDocs(receiptNos, 'coupon')} disabled={printingDoc !== null}
               title={receiptNos.length === 1
@@ -389,7 +394,7 @@ export function EirDetailView({ id }: { id: string }) {
               which is exactly what a clerk needs when the browser blocked the
               second tab and only the first coupon came out. Only shown when
               there is more than one; a single receipt has the button. */}
-          {receiptNos.length > 1 && mayCollect && (
+          {receiptNos.length > 1 && mayPrintReceipt && (
             <div className="gecko-print-note gecko-print-note-left">
               {receiptNosHere.map(no => (
                 <button key={`r-${no}`} className="gecko-link gecko-link-button gecko-coupon-reprint"

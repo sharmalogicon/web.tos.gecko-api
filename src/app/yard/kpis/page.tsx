@@ -10,6 +10,8 @@ import { useYardSettings } from '@/lib/api/yard-map';
 import { MACHINE_KINDS, reshuffleRate, useYardKpis, type YardKpiBlock } from '@/lib/api/yard-work';
 import { TYPE_STYLE, UNTYPED_STYLE, typeLabel } from '@/components/yard/block-style';
 import { YardMapOff } from '@/components/yard/YardMapOff';
+import { RIGHTS } from '@/lib/auth/rights';
+import { ScreenAccessBlock, useScreenAccess } from '@/components/yard/ScreenAccess';
 import type { BlockType } from '@/lib/api/yard-map';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
 
@@ -85,7 +87,9 @@ export default function YardKpisPage() {
     }
   }, [period, fromDate, toDate]);
 
-  const kpis = useYardKpis(mapEnabled ? yardId : null, range.from, range.to);
+  /** The screen's own view right (screen only), at this depot. */
+  const access = useScreenAccess(RIGHTS.yard.mapView, branchId);
+  const kpis = useYardKpis(mapEnabled && access === 'yes' ? yardId : null, range.from, range.to);
   const data = kpis.data?.yardId === yardId ? kpis.data : null;
 
   const blocks = useMemo(() => {
@@ -106,6 +110,7 @@ export default function YardKpisPage() {
     return <div className="gecko-empty-card gecko-yard-loading">Checking what this depot records…</div>;
   }
   if (!mapEnabled) return <YardMapOff where={branch?.displayName} denied={denied} />;
+  if (access !== 'yes') return <ScreenAccessBlock state={access} screen="Yard KPIs" />;
   if (yards.length === 0) {
     return <EmptyState icon="layers" title="This depot has no yards yet"
       description="Master Data → Yards lists the depot’s yards." />;

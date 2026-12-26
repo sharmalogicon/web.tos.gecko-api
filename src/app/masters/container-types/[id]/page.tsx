@@ -8,6 +8,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useApi } from '@/lib/api/use-api';
 import { useSession } from '@/lib/auth/session';
+import { READ_ONLY_NOTE, RIGHTS } from '@/lib/auth/rights';
 import { ApiError } from '@/lib/api/problem';
 import {
   deleteEquipmentType, equipmentTypePath, replaceIsoCodes, updateEquipmentType, useContainerCounts, useEquipmentVocabulary,
@@ -47,8 +48,11 @@ export default function ContainerTypeDetailPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const { toast } = useToast();
-  const { user } = useSession();
-  const canManage = user?.permissions.includes('mdm.equipment.manage') ?? false;
+  const { can } = useSession();
+  // One right per button: Edit opens on .edit, its Save needs .save; Delete is .delete.
+  const canEdit = can(RIGHTS.containerType.edit);
+  const canSave = can(RIGHTS.containerType.save);
+  const canDelete = can(RIGHTS.containerType.delete);
 
   const { data, error, loading, reload } = useApi<EquipmentTypeDetail>(equipmentTypePath(id));
   const { data: vocabulary } = useEquipmentVocabulary();
@@ -147,13 +151,16 @@ export default function ContainerTypeDetailPage() {
           <div className="gecko-cell-primary">{t.descriptionEn}</div>
           {t.descriptionLocal && <div lang="th" className="gecko-cell-meta">{t.descriptionLocal}</div>}
         </div>
-        {canManage && mode === 'view' && (
+        {(canEdit || canDelete) && mode === 'view' && (
           <div className="gecko-row gecko-row-wrap">
-            <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={() => begin('fields')} disabled={busy}><Icon name="edit" size={15} /> Edit</button>
-            <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={toggleActive} disabled={busy}>
-              <Icon name={t.isActive ? 'eyeOff' : 'check'} size={15} /> {t.isActive ? 'Deactivate' : 'Reactivate'}
-            </button>
-            <button className="gecko-btn gecko-btn-ghost gecko-btn-sm" onClick={() => setConfirmDelete(true)} disabled={busy}><Icon name="trash" size={15} /> Delete</button>
+            {canEdit && <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={() => begin('fields')} disabled={busy}><Icon name="edit" size={15} /> Edit</button>}
+            {/* Deactivating is an edit that saves at once: .edit and .save. */}
+            {canEdit && canSave && (
+              <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={toggleActive} disabled={busy}>
+                <Icon name={t.isActive ? 'eyeOff' : 'check'} size={15} /> {t.isActive ? 'Deactivate' : 'Reactivate'}
+              </button>
+            )}
+            {canDelete && <button className="gecko-btn gecko-btn-ghost gecko-btn-sm" onClick={() => setConfirmDelete(true)} disabled={busy}><Icon name="trash" size={15} /> Delete</button>}
           </div>
         )}
       </div>
@@ -178,11 +185,14 @@ export default function ContainerTypeDetailPage() {
         <div className="gecko-form-section-title">Container type</div>
         {mode === 'fields' && form ? (
           <>
-            <EquipmentTypeForm value={form} onChange={setForm} vocabulary={vocabulary}
-              localErrors={submitted ? typeErrors(form) : {}} apiError={actionError} mode="edit" />
+            <fieldset className="gecko-readonly-fieldset" disabled={!canSave}>
+              <EquipmentTypeForm value={form} onChange={setForm} vocabulary={vocabulary}
+                localErrors={submitted ? typeErrors(form) : {}} apiError={actionError} mode="edit" />
+            </fieldset>
             <div className="gecko-row gecko-row-right">
-              <button className="gecko-btn gecko-btn-outline" onClick={cancel} disabled={busy}>Cancel</button>
-              <button className="gecko-btn gecko-btn-primary" onClick={saveFields} disabled={busy}><Icon name="save" size={16} /> {busy ? 'Saving…' : 'Save changes'}</button>
+              {!canSave && <span className="gecko-cell-meta">{READ_ONLY_NOTE}</span>}
+              <button className="gecko-btn gecko-btn-outline" onClick={cancel} disabled={busy}>{canSave ? 'Cancel' : 'Close'}</button>
+              {canSave && <button className="gecko-btn gecko-btn-primary" onClick={saveFields} disabled={busy}><Icon name="save" size={16} /> {busy ? 'Saving…' : 'Save changes'}</button>}
             </div>
           </>
         ) : (
@@ -206,16 +216,19 @@ export default function ContainerTypeDetailPage() {
             <div className="gecko-form-section-title">ISO 6346 codes</div>
             <div className="gecko-form-section-desc">Inbound EDI resolves a box to this type through these codes; the default is written back on outbound messages.</div>
           </div>
-          {canManage && mode === 'view' && (
+          {canEdit && mode === 'view' && (
             <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={() => begin('iso')} disabled={busy}><Icon name="edit" size={15} /> Edit ISO codes</button>
           )}
         </div>
         {mode === 'iso' ? (
           <>
-            <IsoCodesEditor rows={isoRows} onChange={setIsoRows} localErrors={submitted ? isoErrors(isoRows) : {}} apiError={actionError} />
+            <fieldset className="gecko-readonly-fieldset" disabled={!canSave}>
+              <IsoCodesEditor rows={isoRows} onChange={setIsoRows} localErrors={submitted ? isoErrors(isoRows) : {}} apiError={actionError} />
+            </fieldset>
             <div className="gecko-row gecko-row-right">
-              <button className="gecko-btn gecko-btn-outline" onClick={cancel} disabled={busy}>Cancel</button>
-              <button className="gecko-btn gecko-btn-primary" onClick={saveIso} disabled={busy}><Icon name="save" size={16} /> {busy ? 'Saving…' : 'Save ISO codes'}</button>
+              {!canSave && <span className="gecko-cell-meta">{READ_ONLY_NOTE}</span>}
+              <button className="gecko-btn gecko-btn-outline" onClick={cancel} disabled={busy}>{canSave ? 'Cancel' : 'Close'}</button>
+              {canSave && <button className="gecko-btn gecko-btn-primary" onClick={saveIso} disabled={busy}><Icon name="save" size={16} /> {busy ? 'Saving…' : 'Save ISO codes'}</button>}
             </div>
           </>
         ) : (

@@ -9,6 +9,7 @@ import { TablePagination } from '@/components/ui/TablePagination';
 import { useApi, type Paged } from '@/lib/api/use-api';
 import { EDI_MESSAGES, shippingLinesQueryPath, type LineRole, type ShippingLine } from '@/lib/api/shipping-lines';
 import { useSession } from '@/lib/auth/session';
+import { RIGHTS } from '@/lib/auth/rights';
 import { LineModal } from './_components/LineModal';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
 
@@ -26,7 +27,10 @@ type Editing = ShippingLine | null | undefined;
 
 export default function ShippingLinesPage() {
   const { can } = useSession();
-  const canManage = can('mdm.party.manage');
+  // One right per button: New = .create AND .save; an open line is editable on
+  // .edit AND .save, else it shows read-only (READ_ONLY_NOTE).
+  const canCreate = can(RIGHTS.line.create) && can(RIGHTS.line.save);
+  const canChange = can(RIGHTS.line.edit) && can(RIGHTS.line.save);
   const [search, setSearch] = useState('');
   const [lineRole, setLineRole] = useState<LineRole | ''>('');
   const [includeInactive, setIncludeInactive] = useState(false);
@@ -65,7 +69,7 @@ export default function ShippingLinesPage() {
         </div>
         <div className="gecko-toolbar">
           <ExportButton resource="Shipping lines" iconSize={16} />
-          {canManage && (
+          {canCreate && (
             <button className="gecko-btn gecko-btn-primary gecko-btn-sm" onClick={() => setEditing(null)}>
               <Icon name="plus" size={16} /> New Line
             </button>
@@ -180,7 +184,7 @@ export default function ShippingLinesPage() {
       {editing !== undefined && (
         <LineModal
           line={editing}
-          readOnly={!canManage}
+          readOnly={editing === null ? !canCreate : !canChange}
           onClose={() => setEditing(undefined)}
           onSaved={() => { setEditing(undefined); reload(); }}
         />

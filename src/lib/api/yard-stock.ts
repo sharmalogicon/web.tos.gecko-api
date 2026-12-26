@@ -8,6 +8,7 @@
  * KORAKIT locates boxes at yard level: the "area" is the position text the gate
  * wrote (Vector's area code), not a bay/row/tier slot.
  */
+import { RIGHTS } from '@/lib/auth/rights';
 
 export interface YardStockTally {
   boxes: number;
@@ -66,8 +67,13 @@ export interface YardStock {
 export type StockLoad = '' | 'FULL' | 'EMPTY';
 
 export const YARD_STOCK_PERMISSIONS = {
+  /** What the API checks to read the stock (per depot). */
   view: 'tos.gate.view',
   yards: 'mdm.org.view',
+  /** The Yard Stock / Equipment Pools screens (screen only: the API does not check it). */
+  screen: RIGHTS.yard.stockView,
+  /** Export (screen only). */
+  export: RIGHTS.yard.stockExport,
 } as const;
 
 export function yardStockPath(q: { branchId?: string; yardId?: string; fullEmpty?: StockLoad }): string {

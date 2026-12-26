@@ -33,10 +33,11 @@ import { openPdf } from '@/lib/api/open-pdf';
 import { useFacility } from '@/lib/api/facility';
 import { amount } from '@/lib/api/charges';
 import {
-  INVOICE_PERMISSIONS, INVOICE_STATUS, downloadInvoiceAttachment, invoicePath, isVoided, lineView, voidedInvoiceText, type InvoiceDetail,
+  INVOICE_STATUS, downloadInvoiceAttachment, invoicePath, isVoided, lineView, voidedInvoiceText, type InvoiceDetail,
 } from '@/lib/api/invoices';
 import { formatDateTime } from '@/lib/format';
 import { useSession } from '@/lib/auth/session';
+import { RIGHTS } from '@/lib/auth/rights';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
 import { AuditLogSection } from '@/components/audit/AuditLogSection';
 import { VoidInvoiceModal } from '../../_components/VoidInvoiceModal';
@@ -48,7 +49,7 @@ export default function InvoiceDetailPage() {
   })();
 
   const { branch, company } = useFacility();
-  const { canAt } = useSession();
+  const { can, canAt, permissionsReady } = useSession();
   const { data, error, loading, reload } = useApi<InvoiceDetail>(invoiceId ? invoicePath(invoiceId) : null);
   const [busy, setBusy] = useState<'credit' | 'cash' | 'attachment-pdf' | 'attachment-xlsx' | null>(null);
   /** The Reports menu is open. */
@@ -95,7 +96,10 @@ export default function InvoiceDetailPage() {
   };
   const inv = data?.invoice;
   const attaching = busy === 'attachment-pdf' || busy === 'attachment-xlsx';
-  const mayDelete = inv?.status === 'ISSUED' && canAt(INVOICE_PERMISSIONS.void, inv.branchId);
+  // One right per button (src/lib/auth/rights.ts), asked at the invoice's own depot.
+  const mayDelete = inv?.status === 'ISSUED' && canAt(RIGHTS.invoice.void, inv.branchId);
+  /** Print, print cash format and the attachment reports. */
+  const mayPrint = !!inv && canAt(RIGHTS.invoice.print, inv.branchId);
   const lines = (data?.lines ?? []).map(lineView);
 
   // Only draw a column the data actually fills. An empty "Container" column on
@@ -103,6 +107,17 @@ export default function InvoiceDetailPage() {
   // did not send one".
   const hasUnit = lines.some(l => l.containerNo || l.movementCode || l.orderNo);
   const hasTax = lines.some(l => l.taxAmount !== null);
+
+  // revenue.invoice.view is screen only: the screen asks for it, and says no
+  // only once the rights are known.
+  if (permissionsReady && !can(RIGHTS.invoice.view)) {
+    return (
+      <div className="gecko-card">
+        <EmptyState icon="lock" title="Not your screen"
+          description="Reading invoices needs revenue.invoice.view. Ask a supervisor." />
+      </div>
+    );
+  }
 
   return (
     <div className="gecko-stack gecko-stack-xl" style={{ maxWidth: 940, margin: '0 auto', paddingBottom: 60 }}>
@@ -117,43 +132,45 @@ export default function InvoiceDetailPage() {
           {/* The API's own documents, not the browser printing this screen.
               Both are overlays for the depot's pre-printed stationery: values
               at fixed places, so they look sparse on plain paper. */}
-          <button className="gecko-btn gecko-btn-outline gecko-btn-sm" disabled={!inv || busy !== null}
-            onClick={() => void printInvoice('credit', `${inv?.invoiceNo ?? invoiceId}.pdf`)}>
-            {busy === 'credit'
-              ? <span className="gecko-spinner gecko-spinner-sm" />
-              : <Icon name="printer" size={15} />}
-            {busy === 'credit' ? 'Preparing…' : 'Print'}
-          </button>
-          <button className="gecko-btn gecko-btn-outline gecko-btn-sm" disabled={!inv || busy !== null}
-            onClick={() => void printInvoice('cash', `${inv?.invoiceNo ?? invoiceId}-cash.pdf`)}>
-            {busy === 'cash'
-              ? <span className="gecko-spinner gecko-spinner-sm" />
-              : <Icon name="printer" size={15} />}
-            {busy === 'cash' ? 'Preparing…' : 'Print cash format'}
-          </button>
-          <div className="gecko-sendto">
+          {mayPrint && (<>
             <button className="gecko-btn gecko-btn-outline gecko-btn-sm" disabled={!inv || busy !== null}
-              aria-haspopup="menu" aria-expanded={reports} onClick={() => setReports(v => !v)}>
-              {attaching
+              onClick={() => void printInvoice('credit', `${inv?.invoiceNo ?? invoiceId}.pdf`)}>
+              {busy === 'credit'
                 ? <span className="gecko-spinner gecko-spinner-sm" />
-                : <Icon name="fileText" size={15} />}
-              {attaching ? 'Preparing…' : 'Reports'} <Icon name="chevronDown" size={11} />
+                : <Icon name="printer" size={15} />}
+              {busy === 'credit' ? 'Preparing…' : 'Print'}
             </button>
-            {reports && (
-              <>
-                <div className="gecko-menu-scrim" onClick={() => setReports(false)} />
-                <div className="gecko-sendto-menu" role="menu">
-                  <ReportItem label="Invoice Summary — PDF" disabled title={SUMMARY_SOON} onClick={() => setReports(false)} />
-                  <ReportItem label="Invoice Summary — Excel" disabled title={SUMMARY_SOON} onClick={() => setReports(false)} />
-                  <div className="gecko-filter-divider" />
-                  <ReportItem label="Invoice Attachment — PDF" title={ATTACHMENT_HELP}
-                    onClick={() => void printAttachment('pdf')} />
-                  <ReportItem label="Invoice Attachment — Excel" title={ATTACHMENT_HELP}
-                    onClick={() => void printAttachment('xlsx')} />
-                </div>
-              </>
-            )}
-          </div>
+            <button className="gecko-btn gecko-btn-outline gecko-btn-sm" disabled={!inv || busy !== null}
+              onClick={() => void printInvoice('cash', `${inv?.invoiceNo ?? invoiceId}-cash.pdf`)}>
+              {busy === 'cash'
+                ? <span className="gecko-spinner gecko-spinner-sm" />
+                : <Icon name="printer" size={15} />}
+              {busy === 'cash' ? 'Preparing…' : 'Print cash format'}
+            </button>
+            <div className="gecko-sendto">
+              <button className="gecko-btn gecko-btn-outline gecko-btn-sm" disabled={!inv || busy !== null}
+                aria-haspopup="menu" aria-expanded={reports} onClick={() => setReports(v => !v)}>
+                {attaching
+                  ? <span className="gecko-spinner gecko-spinner-sm" />
+                  : <Icon name="fileText" size={15} />}
+                {attaching ? 'Preparing…' : 'Reports'} <Icon name="chevronDown" size={11} />
+              </button>
+              {reports && (
+                <>
+                  <div className="gecko-menu-scrim" onClick={() => setReports(false)} />
+                  <div className="gecko-sendto-menu" role="menu">
+                    <ReportItem label="Invoice Summary — PDF" disabled title={SUMMARY_SOON} onClick={() => setReports(false)} />
+                    <ReportItem label="Invoice Summary — Excel" disabled title={SUMMARY_SOON} onClick={() => setReports(false)} />
+                    <div className="gecko-filter-divider" />
+                    <ReportItem label="Invoice Attachment — PDF" title={ATTACHMENT_HELP}
+                      onClick={() => void printAttachment('pdf')} />
+                    <ReportItem label="Invoice Attachment — Excel" title={ATTACHMENT_HELP}
+                      onClick={() => void printAttachment('xlsx')} />
+                  </div>
+                </>
+              )}
+            </div>
+          </>)}
           {mayDelete && (
             <button className="gecko-btn gecko-btn-danger gecko-btn-sm" disabled={busy !== null}
               onClick={() => setDeleting(true)}>

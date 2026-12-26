@@ -4,6 +4,7 @@ import { Icon } from '@/components/ui/Icon';
 import { Modal } from '@/components/ui/Modal';
 import { ApiError } from '@/lib/api/problem';
 import { amount, payerLabel, type StatementRow } from '@/lib/api/charges';
+import { lineMoney } from '@/lib/api/line-money';
 import {
   DISCOUNT_LABEL, repriceCharge, sellingRate, setChargeLock, waiveCharge, WAIVE_REASON_LABEL,
   WAIVE_REASONS, type DiscountType, type WaiveReasonCode,
@@ -23,13 +24,21 @@ import { ErrorBanner } from '@/components/ui/ErrorBanner';
  * lock it so Regenerate leaves it alone. The caller never opens this on a line
  * that has been paid, invoiced or cancelled.
  */
-export function ChargeDetailModal({ row, onClose, onDone }: {
+export function ChargeDetailModal({ row, allow, onClose, onDone }: {
   row: StatementRow | null;
+  /**
+   * One right per button (src/lib/auth/rights.ts): price = revenue.charge.price,
+   * waive = revenue.charge.waive, lock = revenue.charge.lock. The caller opens
+   * this only when at least one is held; each tab and button shows on its own.
+   */
+  allow: { price: boolean; waive: boolean; lock: boolean };
   onClose: () => void;
   onDone: (message: string) => void;
 }) {
   const c = row?.charge;
-  const [tab, setTab] = useState<'price' | 'waive'>('price');
+  const [tab, setTab] = useState<'price' | 'waive'>(allow.price || !allow.waive ? 'price' : 'waive');
+  /** The tab on screen may be worked only with its own right. */
+  const tabAllowed = tab === 'price' ? allow.price : allow.waive;
 
   // Seeded from the charge. A line the API has not yet given a price model to
   // falls back to its unit rate as the original — which is exactly what it is.
@@ -47,8 +56,11 @@ export function ChargeDetailModal({ row, onClose, onDone }: {
   const disc = Number(discountRate);
   const qty = c.quantity || 1;
   const selling = sellingRate(base, discountType, disc);
-  const vatRate = c.amount > 0 ? c.taxAmount / c.amount : 0;
-  const nextAmount = selling * qty;
+  // taxAmount / amount is not exactly 7% once the server rounds to the whole
+  // baht, so the rate is snapped back to 7 before the server's rule is applied.
+  const rawPct = c.amount > 0 ? (c.taxAmount / c.amount) * 100 : 0;
+  const taxPct = c.taxAmount > 0 && Math.abs(rawPct - 7) < 0.5 ? 7 : Math.round(rawPct * 100) / 100;
+  const next = lineMoney(selling * qty, taxPct);
 
   const baseOk = originalRate.trim() !== '' && Number.isFinite(base) && base >= 0;
   const discOk = discountType === 'NONE'
@@ -98,16 +110,18 @@ export function ChargeDetailModal({ row, onClose, onDone }: {
       subtitle={`${row.containerNo ?? 'box not yet named'}${r2(row.equipmentTypeCode)} · ${c.movementCode ?? 'no movement'} · ${payerLabel(c.payerCode, c.payerName)}`}
       footer={
         <>
-          <button className="gecko-btn gecko-btn-ghost gecko-btn-sm" disabled={busy !== null} onClick={lock}>
-            <Icon name="shieldCheck" size={13} /> {c.isLocked ? 'Unlock the rate' : 'Lock the rate'}
-          </button>
+          {allow.lock && (
+            <button className="gecko-btn gecko-btn-ghost gecko-btn-sm" disabled={busy !== null} onClick={lock}>
+              <Icon name="shieldCheck" size={13} /> {c.isLocked ? 'Unlock the rate' : 'Lock the rate'}
+            </button>
+          )}
           <span className="gecko-modal-footer-note gecko-flex-1">
-            {!reasonOk ? 'A reason is kept on the charge.'
+            {!tabAllowed ? '' : !reasonOk ? 'A reason is kept on the charge.'
               : tab === 'price' && !changed ? 'Change the rate or the discount.'
                 : !discOk ? 'The discount must be a positive number, and a percent cannot exceed 100.' : ''}
           </span>
           <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={onClose} disabled={busy !== null}>Cancel</button>
-          {tab === 'price'
+          {!tabAllowed ? null : tab === 'price'
             ? (
               <button className="gecko-btn gecko-btn-primary gecko-btn-sm" disabled={!canPrice || busy !== null} onClick={save}>
                 <Icon name="check" size={13} /> {busy === 'price' ? 'Saving…' : 'Save the price'}
@@ -138,14 +152,17 @@ export function ChargeDetailModal({ row, onClose, onDone }: {
           <Kv label="Priced by" value={c.scheduleNo ? `${c.scheduleNo}${c.scheduleVersionNo ? ` v${c.scheduleVersionNo}` : ''}` : 'no tariff'} />
         </div>
 
-        <div className="gecko-row gecko-stack-xs">
-          <button className={`gecko-btn gecko-btn-sm ${tab === 'price' ? 'gecko-btn-primary' : 'gecko-btn-outline'}`}
-            onClick={() => setTab('price')}>Price it</button>
-          <button className={`gecko-btn gecko-btn-sm ${tab === 'waive' ? 'gecko-btn-warning' : 'gecko-btn-outline'}`}
-            onClick={() => setTab('waive')}>Waive it</button>
-        </div>
+        {allow.price && allow.waive && (
+          <div className="gecko-row gecko-stack-xs">
+            <button className={`gecko-btn gecko-btn-sm ${tab === 'price' ? 'gecko-btn-primary' : 'gecko-btn-outline'}`}
+              onClick={() => setTab('price')}>Price it</button>
+            <button className={`gecko-btn gecko-btn-sm ${tab === 'waive' ? 'gecko-btn-warning' : 'gecko-btn-outline'}`}
+              onClick={() => setTab('waive')}>Waive it</button>
+          </div>
+        )}
 
-        {tab === 'price' ? (
+        {/* Lock only: the rate and the lock button, nothing to price or waive. */}
+        {!tabAllowed ? null : tab === 'price' ? (
           <>
             <div className="gecko-grid-3">
               <Field label="Original rate" required>
@@ -174,9 +191,9 @@ export function ChargeDetailModal({ row, onClose, onDone }: {
                   value={`− ${amount(baseOk ? base - selling : 0, c.currencyCode)}`} />
               )}
               <Row label="Selling rate" value={amount(selling, c.currencyCode)} strong />
-              <Row label={`× ${qty}`} value={amount(nextAmount, c.currencyCode)} />
-              <Row label="VAT" value={amount(nextAmount * vatRate, c.currencyCode)} />
-              <Row label="Total" value={amount(nextAmount * (1 + vatRate), c.currencyCode)} strong />
+              <Row label={`× ${qty}`} value={amount(next.net, c.currencyCode)} />
+              <Row label="VAT" value={amount(next.tax, c.currencyCode)} />
+              <Row label="Total" value={amount(next.total, c.currencyCode)} strong />
             </div>
           </>
         ) : (
@@ -193,12 +210,12 @@ export function ChargeDetailModal({ row, onClose, onDone }: {
           </>
         )}
 
-        <Field label={tab === 'waive' ? 'Note' : 'Reason for the price'} required>
+        {tabAllowed && <Field label={tab === 'waive' ? 'Note' : 'Reason for the price'} required>
           <textarea className="gecko-input gecko-textarea" rows={3} maxLength={500} value={reason}
             onChange={e => setReason(e.target.value)}
             placeholder={tab === 'waive' ? 'Box arrived damaged; agreed with the customer' : 'Contract rate for CP INTERTRADE, confirmed by Khun A'} />
           <div className="gecko-helper-text">Kept on the charge with your name and the time.</div>
-        </Field>
+        </Field>}
       </div>
     </Modal>
   );

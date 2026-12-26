@@ -23,6 +23,7 @@
 import { apiSend } from './client';
 import { useApi } from './use-api';
 import { useSession } from '../auth/session';
+import { RIGHTS } from '../auth/rights';
 
 // ── What the reads answer ──────────────────────────────────────────────────
 
@@ -136,6 +137,12 @@ export interface PermissionDef {
    */
   moduleName?: string | null;
   moduleSortOrder?: number | null;
+  /**
+   * The page the right belongs to ("Customers", "Gate In (EIR)", "Older rights
+   * (replaced)") — gecko_identity 70 / 77. The Roles screen shows one block per
+   * section inside each module; null / absent = the block "Other".
+   */
+  section?: string | null;
 }
 
 /** A pending invitation — how Gecko adds a user who has an e-mail. */
@@ -171,17 +178,45 @@ export interface GeneratedPassword {
 // ── The rights that gate these screens ─────────────────────────────────────
 
 /**
- * Real codes the API enforces, not labels invented for a menu —
- * `GET /api/permissions` publishes both.
+ * ONE RIGHT PER BUTTON (owner 2026-12-26): the pages open on their View right
+ * (`admin.user.view`, `admin.role.view`) and every button asks for its own —
+ * see RIGHTS.user / RIGHTS.role. The old `admin.user.manage` /
+ * `admin.role.manage` are no longer checked anywhere.
  */
-export const MANAGE_USERS = 'admin.user.manage';
-export const MANAGE_ROLES = 'admin.role.manage';
+export const VIEW_USERS = RIGHTS.user.view;
+export const VIEW_ROLES = RIGHTS.role.view;
 
-/** May the signed-in person administer users / roles at all? */
-export function useAdminRights(): { users: boolean; roles: boolean; ready: boolean } {
+/**
+ * May the signed-in person OPEN the users / roles pages, and each button on
+ * them? Users-page buttons also need admin.user.view (owner rule), so they
+ * are all false without it.
+ */
+export function useAdminRights() {
   const { can, permissionsReady } = useSession();
-  // `ready`: a "not yours" page waits for it, or it flashes at admins on reload.
-  return { users: can(MANAGE_USERS), roles: can(MANAGE_ROLES), ready: permissionsReady };
+  const users = can(VIEW_USERS);
+  const u = (code: string) => users && can(code);
+  return {
+    users,
+    roles: can(VIEW_ROLES),
+    // `ready`: a "not yours" page waits for it, or it flashes at admins on reload.
+    ready: permissionsReady,
+    user: {
+      create: u(RIGHTS.user.create),
+      edit: u(RIGHTS.user.edit),
+      save: u(RIGHTS.user.save),
+      disable: u(RIGHTS.user.disable),
+      resetPassword: u(RIGHTS.user.resetPassword),
+      assignRole: u(RIGHTS.user.assignRole),
+      delete: u(RIGHTS.user.delete),
+    },
+    role: {
+      create: can(RIGHTS.role.create),
+      edit: can(RIGHTS.role.edit),
+      save: can(RIGHTS.role.save),
+      reset: can(RIGHTS.role.reset),
+      delete: can(RIGHTS.role.delete),
+    },
+  };
 }
 
 // ── Paths ──────────────────────────────────────────────────────────────────
@@ -399,6 +434,18 @@ export function moduleName(code: string): string {
   return MODULE_NAMES[code] ?? (code.charAt(0) + code.slice(1).toLowerCase());
 }
 
+/** The section older, replaced rights carry (gecko_identity 77): shown last, read only. */
+export const OLDER_RIGHTS_SECTION = 'Older rights (replaced)';
+const OLDER_RIGHTS_GROUP = 'OLDER_RIGHTS';
+/** The block of rights that name no section. */
+export const OTHER_SECTION = 'Other';
+
+/** One page's rights inside a module: the block the Roles screen draws. */
+export interface PermissionSection {
+  name: string;
+  permissions: PermissionDef[];
+}
+
 /** The rights of one section of the panel, in the order a person reads them. */
 export interface PermissionGroup {
   /** The section: a module, or ADMIN / the management reports lifted out of theirs. */
@@ -411,6 +458,23 @@ export interface PermissionGroup {
    */
   filterCode: string;
   permissions: PermissionDef[];
+  /** The same rights, one block per page (`section`), "Other" last. */
+  sections: PermissionSection[];
+  /** The older, replaced rights: shown last, collapsed and read only; never dropped from a save. */
+  legacy?: boolean;
+}
+
+/** One block per `section`, by name, the block "Other" (no section) last. */
+function sectionsOf(perms: PermissionDef[]): PermissionSection[] {
+  const by = new Map<string, PermissionDef[]>();
+  for (const p of perms) {
+    const name = p.section?.trim() || OTHER_SECTION;
+    const list = by.get(name);
+    if (list) list.push(p); else by.set(name, [p]);
+  }
+  return [...by.entries()]
+    .sort(([a], [b]) => (a === OTHER_SECTION ? 1 : 0) - (b === OTHER_SECTION ? 1 : 0) || a.localeCompare(b))
+    .map(([name, list]) => ({ name, permissions: list }));
 }
 
 /** A choice in the module filter, in the order of the sections. */
@@ -430,7 +494,9 @@ const filterCodeOf = (section: string) => section === MGMT_REPORT_GROUP ? 'TOS' 
 export function groupPermissions(permissions: PermissionDef[]): PermissionGroup[] {
   const fixed = Object.keys(MODULE_NAMES);
   const by = new Map<string, { perms: PermissionDef[]; sort: number; apiName: string | null }>();
+  const older = permissions.filter(p => p.section === OLDER_RIGHTS_SECTION);
   for (const p of permissions) {
+    if (p.section === OLDER_RIGHTS_SECTION) continue;
     const m = moduleOf(p);
     const sort = p.moduleSortOrder ?? Number.MAX_SAFE_INTEGER;
     const g = by.get(m);
@@ -447,21 +513,91 @@ export function groupPermissions(permissions: PermissionDef[]): PermissionGroup[
     const i = fixed.indexOf(code);
     return i === -1 ? 1e9 : i;
   };
-  return [...by.entries()]
+  const byCode = (a: PermissionDef, b: PermissionDef) => a.permissionCode.localeCompare(b.permissionCode);
+  const groups: PermissionGroup[] = [...by.entries()]
     .sort((x, y) => rank(x[0], x[1].sort) - rank(y[0], y[1].sort) || x[0].localeCompare(y[0]))
-    .map(([moduleCode, g]) => ({
-      moduleCode,
-      name: nameOf(moduleCode, g.apiName),
-      filterCode: filterCodeOf(moduleCode),
-      permissions: [...g.perms].sort((a, b) => a.permissionCode.localeCompare(b.permissionCode)),
-    }));
+    .map(([moduleCode, g]) => {
+      const perms = [...g.perms].sort(byCode);
+      return {
+        moduleCode,
+        name: nameOf(moduleCode, g.apiName),
+        filterCode: filterCodeOf(moduleCode),
+        permissions: perms,
+        sections: sectionsOf(perms),
+      };
+    });
+  // The replaced rights go LAST, as one group of their own, whatever module they came from.
+  if (older.length > 0) {
+    const perms = [...older].sort(byCode);
+    groups.push({
+      moduleCode: OLDER_RIGHTS_GROUP, name: OLDER_RIGHTS_SECTION, filterCode: OLDER_RIGHTS_GROUP,
+      permissions: perms, sections: [{ name: OLDER_RIGHTS_SECTION, permissions: perms }], legacy: true,
+    });
+  }
+  return groups;
+}
+
+/**
+ * A right's name inside its block: "Customers: Edit" shows as "Edit" when the
+ * block already says "Customers".
+ */
+export function shortName(p: PermissionDef, section: string): string {
+  const lead = `${section}: `;
+  return p.displayName.startsWith(lead) ? p.displayName.slice(lead.length) : p.displayName;
+}
+
+/** The five standard buttons of a page, as the Roles screen's columns, in this order. */
+export const STANDARD_BUTTONS = [
+  { key: 'view', label: 'View' },
+  { key: 'create', label: 'New' },
+  { key: 'edit', label: 'Edit' },
+  { key: 'save', label: 'Save' },
+  { key: 'delete', label: 'Delete' },
+] as const;
+export type StandardButton = typeof STANDARD_BUTTONS[number]['key'];
+
+/** One row of a block's grid: the standard rights of one code stem (`mdm.port` …). */
+export interface StandardRow {
+  stem: string;
+  cells: Partial<Record<StandardButton, PermissionDef>>;
+}
+
+/**
+ * SPLIT A BLOCK INTO ITS GRID AND ITS OTHER RIGHTS.
+ *
+ * A right is standard when its code ends in .view / .create / .edit / .save /
+ * .delete; the code before that ending is its stem. The stem of the block's
+ * View right always gets a grid row; another stem only when it has two or
+ * more standard rights (so `tos.gate.out.create`, "Save gate-out", stays a
+ * named tick box beside the Gate grid rather than a row with one cell).
+ * Everything else is a named tick box under the grid.
+ */
+export function splitSection(s: PermissionSection): { rows: StandardRow[]; others: PermissionDef[] } {
+  const stems = new Map<string, StandardRow>();
+  const ends = STANDARD_BUTTONS.map(b => b.key) as readonly string[];
+  for (const p of s.permissions) {
+    const dot = p.permissionCode.lastIndexOf('.');
+    const end = p.permissionCode.slice(dot + 1);
+    if (dot <= 0 || !ends.includes(end)) continue;
+    const stem = p.permissionCode.slice(0, dot);
+    const row = stems.get(stem) ?? { stem, cells: {} };
+    row.cells[end as StandardButton] = p;
+    stems.set(stem, row);
+  }
+  const viewStems = new Set([...stems.values()].filter(r => r.cells.view).map(r => r.stem));
+  const rows = [...stems.values()]
+    .filter(r => viewStems.has(r.stem) || Object.keys(r.cells).length >= 2)
+    .sort((a, b) => Number(viewStems.has(b.stem)) - Number(viewStems.has(a.stem)) || a.stem.localeCompare(b.stem));
+  const inGrid = new Set(rows.flatMap(r => Object.values(r.cells).map(p => p!.permissionCode)));
+  return { rows, others: s.permissions.filter(p => !inGrid.has(p.permissionCode)) };
 }
 
 /** The module filter's choices: one per filter code, named by its first section. */
 export function moduleChoices(groups: PermissionGroup[]): ModuleChoice[] {
   const out: ModuleChoice[] = [];
   for (const g of groups) {
-    if (out.some(c => c.code === g.filterCode)) continue;
+    // The replaced rights are not a module: they show only under "All modules".
+    if (g.legacy || out.some(c => c.code === g.filterCode)) continue;
     out.push({ code: g.filterCode, name: g.moduleCode === MGMT_REPORT_GROUP ? moduleName('TOS') : g.name });
   }
   return out;

@@ -9,6 +9,8 @@ import { apiSend } from '@/lib/api/client';
 import { ApiError } from '@/lib/api/problem';
 import { formatDateTime } from '@/lib/format';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
+import { useSession } from '@/lib/auth/session';
+import { RIGHTS } from '@/lib/auth/rights';
 
 /**
  * LIVE: POST /api/tos/bookings (gecko_tos batch B).
@@ -85,6 +87,7 @@ export default function NewBookingPage() {
   const router = useRouter();
 
   const [branchId, setBranchId] = useState('');
+  const { canAt } = useSession();
   const [orderTypeCode, setOrderTypeCode] = useState('');
   const [lineCode, setLineCode] = useState('');
   const [agentCode, setAgentCode] = useState('');
@@ -139,9 +142,12 @@ export default function NewBookingPage() {
 
   const canSubmit = !saving && branchId && orderTypeCode && lineCode.trim() && reqs.length > 0 && (!needsCall || vesselCallId);
 
+  // New needs .create AND .save at the chosen depot.
+  const mayCreate = canAt(RIGHTS.booking.create, branchId) && canAt(RIGHTS.booking.save, branchId);
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canSubmit) return;
+    if (!canSubmit || !mayCreate) return;
     const sentBoxes = boxes.map((b, i) => ({ b, i })).filter(x => x.b.containerNo.trim() !== '');
     setBoxIndexMap(sentBoxes.map(x => x.i));
     const body = {
@@ -210,9 +216,11 @@ export default function NewBookingPage() {
         </div>
         <div className="gecko-page-header-actions gecko-row">
           <Link href="/bookings" className="gecko-btn gecko-btn-outline gecko-btn-sm">Cancel</Link>
-          <button type="submit" className="gecko-btn gecko-btn-primary gecko-btn-sm" disabled={!canSubmit} style={!canSubmit ? { opacity: 0.5, cursor: 'not-allowed' } : undefined}>
-            <Icon name="save" size={14} /> {saving ? 'Creating…' : 'Create Booking'}
-          </button>
+          {mayCreate && (
+            <button type="submit" className="gecko-btn gecko-btn-primary gecko-btn-sm" disabled={!canSubmit} style={!canSubmit ? { opacity: 0.5, cursor: 'not-allowed' } : undefined}>
+              <Icon name="save" size={14} /> {saving ? 'Creating…' : 'Create Booking'}
+            </button>
+          )}
         </div>
       </div>
 

@@ -14,9 +14,9 @@
  *
  *   2. THE LAYOUT (master data). Blocks, where they sit on the map, and the
  *      slots generated from their rows × bays × tiers. Reading needs
- *      `mdm.org.view`; every write needs `mdm.org.manage` AT THE YARD'S DEPOT,
- *      so the editor asks `canAt('mdm.org.manage', branchId)` before offering
- *      one. Each write carries the block's `rowVersion`: a stale one answers
+ *      `mdm.org.view`; every write needs its own `mdm.yard.*` right (RIGHTS.yardLayout)
+ *      AT THE YARD'S DEPOT, so the editor asks `canAt(RIGHTS.yardLayout.…, branchId)`
+ *      before offering one. Each write carries the block's `rowVersion`: a stale one answers
  *      409 rather than overwriting what somebody else saved.
  *
  *   3. WHAT IS IN IT (TOS). `GET /api/tos/yard/map?yardId=` counts the boxes
@@ -30,7 +30,7 @@
  *   4. ONE BLOCK, SLOT BY SLOT (TOS, Phase 2). `/yard/blocks/{id}/stacks` for
  *      the gate's slot picker and the stack view, `/yard/locate` for where a
  *      box is, and `POST /yard/moves` to move one inside the depot. The first
- *      two read with `tos.gate.view`; moving needs `tos.yard.manage`.
+ *      two read with `tos.gate.view`; moving needs `tos.yard.move` (YARD_MOVE).
  *
  *   5. WHICH SLOT IS BEST (TOS, Phase 3). `/yard/suggestions` scores the legal
  *      slots for a box and says why. The yard's STACKING RULES are enforced by
@@ -40,6 +40,7 @@
 import { apiGet, apiSend } from './client';
 import { useApi } from './use-api';
 import { useFacility } from './facility';
+import { RIGHTS } from '@/lib/auth/rights';
 
 // ── 1. the switch ──────────────────────────────────────────────────────────
 
@@ -543,8 +544,8 @@ export function placeInWords(text: string | null | undefined): string | null {
 // ── 6. moving a box inside the depot ───────────────────────────────────────
 
 /**
- * Move a box that is already in the yard. Needs `tos.yard.manage` AT the depot
- * (`canAt('tos.yard.manage', branchId)`), which is why a clerk without it is
+ * Move a box that is already in the yard. Needs `tos.yard.move` AT the depot
+ * (`canAt(YARD_MOVE, branchId)`), which is why a clerk without it is
  * shown no Move at all rather than a button that answers 403.
  *
  * Send a SLOT (`toYardSlotId`), or an AREA (`toPositionText`, with `toYardId`
@@ -582,8 +583,8 @@ export const YARD_MOVES_PATH = '/api/tos/yard/moves';
 export const moveYardBox = (body: YardMoveRequest) =>
   apiSend<YardLocation>('POST', YARD_MOVES_PATH, body);
 
-/** Who may move a box. The screens ask `canAt(YARD_MANAGE, branchId)`. */
-export const YARD_MANAGE = 'tos.yard.manage';
+/** Who may move a box. The screens ask `canAt(YARD_MOVE, branchId)`. */
+export const YARD_MOVE = RIGHTS.yard.move;
 
 // ── 7. where should this box go? ───────────────────────────────────────────
 //

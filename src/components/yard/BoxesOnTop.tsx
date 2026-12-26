@@ -15,7 +15,7 @@ import { MoveBoxDialog } from './MoveBoxDialog';
  * is worth more than a sentence: each box above has to be moved, by somebody,
  * before the one underneath can be lifted. So this lists them, each a link to
  * its container master, and offers Move to whoever may move them
- * (`tos.yard.manage`) — the top one first, which is the only order the API
+ * (`tos.yard.move`) — the top one first, which is the only order the API
  * allows anyway.
  *
  * It reads `/yard/locate` rather than parsing the warning's text. The message
@@ -25,7 +25,7 @@ import { MoveBoxDialog } from './MoveBoxDialog';
 export function BoxesOnTop({ containerNo, canMove, onMoved }: {
   /** The box being collected. */
   containerNo: string;
-  /** Does this user hold `tos.yard.manage` at the depot? */
+  /** Does this user hold `tos.yard.move` at the depot? */
   canMove: boolean;
   /** One of the boxes above has moved: whatever is showing this is now stale. */
   onMoved?: () => void;

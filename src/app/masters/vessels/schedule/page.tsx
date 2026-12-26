@@ -6,6 +6,10 @@ import { ExportButton } from '@/components/ui/ExportButton';
 import { useApiList } from '@/lib/api/use-api';
 import { formatDateTime } from '@/lib/format';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { AccessPending } from '@/components/ui/AccessPending';
+import { useSession } from '@/lib/auth/session';
+import { RIGHTS } from '@/lib/auth/rights';
 
 /**
  * LIVE against gecko_tos (vessel.vessel_call + lines + cut-offs), batch A.
@@ -229,6 +233,21 @@ export default function VesselSchedulePage() {
   const nextMonth = () => { if (month === 11) { setMonth(0); setYear(y => y + 1); } else setMonth(m => m + 1); };
   const containerRect = containerRef.current?.getBoundingClientRect() ?? null;
 
+  // One right per button: New call needs .create AND .save.
+  const { can, permissionsReady } = useSession();
+  const mayView = can(RIGHTS.vesselCall.view);
+  const mayNew = can(RIGHTS.vesselCall.create) && can(RIGHTS.vesselCall.save);
+
+  if (!mayView && !permissionsReady) return <AccessPending />;
+  if (!mayView) {
+    return (
+      <div className="gecko-card">
+        <EmptyState icon="lock" title="Not your screen"
+          description={`Reading the vessel call schedule needs ${RIGHTS.vesselCall.view}. Ask a supervisor.`} />
+      </div>
+    );
+  }
+
   return (
     <div className="gecko-stack" style={{ maxWidth: 'var(--gecko-container-max)', margin: '0 auto', gap: 20, paddingBottom: 40 }}>
 
@@ -248,9 +267,11 @@ export default function VesselSchedulePage() {
           <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={reload}>
             <Icon name="refreshCcw" size={16} /> Refresh
           </button>
-          <Link href="/masters/vessels/schedule/new" className="gecko-btn gecko-btn-primary gecko-btn-sm">
-            <Icon name="plus" size={16} /> New Call
-          </Link>
+          {mayNew && (
+            <Link href="/masters/vessels/schedule/new" className="gecko-btn gecko-btn-primary gecko-btn-sm">
+              <Icon name="plus" size={16} /> New Call
+            </Link>
+          )}
         </div>
       </div>
 

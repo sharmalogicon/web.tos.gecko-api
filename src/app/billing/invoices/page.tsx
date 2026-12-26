@@ -31,13 +31,14 @@ import { useApi } from '@/lib/api/use-api';
 import { useFacility } from '@/lib/api/facility';
 import { useSession } from '@/lib/auth/session';
 import { AccessPending } from '@/components/ui/AccessPending';
+import { RIGHTS } from '@/lib/auth/rights';
 import { saveBlob } from '@/lib/api/client';
 import { openPdf } from '@/lib/api/open-pdf';
 import { ApiError } from '@/lib/api/problem';
 import { toCsv } from '@/lib/api/reports';
 import { amount } from '@/lib/api/charges';
 import {
-  INVOICE_PERMISSIONS, INVOICE_STATUS, downloadInvoiceAttachment, invoicePath, invoicesPath, isVoided, voidedInvoiceText,
+  INVOICE_STATUS, downloadInvoiceAttachment, invoicePath, invoicesPath, isVoided, voidedInvoiceText,
   type InvoiceSummary,
 } from '@/lib/api/invoices';
 import { REVENUE_LOOKUPS_PATH, type RevenueLookups } from '@/lib/api/revenue';
@@ -56,10 +57,13 @@ export default function InvoicesPage() {
 
 function Invoices() {
   const { branch } = useFacility();
-  const { user, canAt, permissionsReady } = useSession();
+  const { can, canAt, permissionsReady } = useSession();
   const { toast } = useToast();
   const router = useRouter();
-  const mayView = (user?.permissions ?? []).includes(INVOICE_PERMISSIONS.view);
+  // One right per button (src/lib/auth/rights.ts). View and Export are screen
+  // only; print and delete are asked at each invoice's own depot.
+  const mayView = can(RIGHTS.invoice.view);
+  const mayExport = canAt(RIGHTS.invoice.export, branch?.branchId);
 
   const [filters, setFilters] = useState<Record<string, string>>({ query: '', payerCode: '', orderNo: '', status: '', billTo: '' });
 
@@ -157,7 +161,7 @@ function Invoices() {
     return (
       <div className="gecko-card">
         <EmptyState icon="lock" title="Not your screen"
-          description="Reading invoices needs revenue.charge.view. Ask a supervisor." />
+          description="Reading invoices needs revenue.invoice.view. Ask a supervisor." />
       </div>
     );
   }
@@ -179,9 +183,11 @@ function Invoices() {
           </div>
         </div>
         <div className="gecko-toolbar">
-          <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={exportCsv} disabled={rows.length === 0}>
-            <Icon name="download" size={14} /> Export
-          </button>
+          {mayExport && (
+            <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={exportCsv} disabled={rows.length === 0}>
+              <Icon name="download" size={14} /> Export
+            </button>
+          )}
           <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={reload}>
             <Icon name="refreshCcw" size={14} /> Refresh
           </button>
@@ -248,7 +254,8 @@ function Invoices() {
             {page.pageItems.map(i => {
               const st = INVOICE_STATUS[i.status];
               const gone = isVoided(i);
-              const mayDelete = i.status === 'ISSUED' && canAt(INVOICE_PERMISSIONS.void, i.branchId);
+              const mayDelete = i.status === 'ISSUED' && canAt(RIGHTS.invoice.void, i.branchId);
+              const mayPrint = canAt(RIGHTS.invoice.print, i.branchId);
               return (
                 <tr key={i.invoiceId} className={gone ? 'gecko-invoice-row-deleted' : undefined}>
                   <td>
@@ -277,11 +284,15 @@ function Invoices() {
                     <RowMenu label={`Actions for ${i.invoiceNo}`} items={[
                       { key: 'open', label: 'Open', icon: 'eye',
                         onSelect: () => router.push(`/billing/invoices/${encodeURIComponent(i.invoiceId)}`) },
-                      { key: 'print', label: 'Print', icon: 'printer', onSelect: () => void print(i) },
-                      { key: 'attachment-pdf', label: 'Invoice Attachment — PDF', icon: 'fileText',
-                        onSelect: () => void attachment(i, 'pdf') },
-                      { key: 'attachment-xlsx', label: 'Invoice Attachment — Excel', icon: 'download',
-                        onSelect: () => void attachment(i, 'xlsx') },
+                      ...(mayPrint
+                        ? [
+                          { key: 'print', label: 'Print', icon: 'printer', onSelect: () => void print(i) },
+                          { key: 'attachment-pdf', label: 'Invoice Attachment — PDF', icon: 'fileText',
+                            onSelect: () => void attachment(i, 'pdf') },
+                          { key: 'attachment-xlsx', label: 'Invoice Attachment — Excel', icon: 'download',
+                            onSelect: () => void attachment(i, 'xlsx') },
+                        ]
+                        : []),
                       ...(mayDelete
                         ? [{ key: 'delete', label: 'Delete', icon: 'trash', danger: true, onSelect: () => setDeleting(i) }]
                         : []),

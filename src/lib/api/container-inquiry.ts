@@ -17,12 +17,16 @@
  * depot the caller does not cover answers 403, a bad filter value 400.
  */
 import { apiGet } from './client';
+import { RIGHTS } from '@/lib/auth/rights';
 import type { ActiveHold } from './gate-eir';
 import type { ContainerStory } from './container-story';
 
 export const CONTAINERS_PATH = '/api/tos/containers';
 
+/** What the API checks to read the inquiry. */
 export const INQUIRY_PERMISSION = 'tos.gate.view';
+/** The Container Inquiry screen itself (screen only: the API does not check it). */
+export const INQUIRY_SCREEN = RIGHTS.container.view;
 
 /** IN_YARD while the box is inside; OUT_OF_YARD once it has gated out. */
 export type InquiryStatus = 'IN_YARD' | 'OUT_OF_YARD';

@@ -9,10 +9,16 @@ import { apiSend } from '@/lib/api/client';
 import { VESSELS_PATH, type Vessel } from '@/lib/api/logistics';
 import { EMPTY_VESSEL, VesselForm, localErrors } from '../_components/VesselForm';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
+import { AccessPending } from '@/components/ui/AccessPending';
+import { RIGHTS } from '@/lib/auth/rights';
+import { useSession } from '@/lib/auth/session';
 
 export default function NewVesselPage() {
   const router = useRouter();
   const { toast } = useToast();
+  const { can, permissionsReady } = useSession();
+  // New = .create AND .save.
+  const canCreate = can(RIGHTS.vessel.create) && can(RIGHTS.vessel.save);
   const [form, setForm] = useState<Vessel>({ ...EMPTY_VESSEL });
   const [submitted, setSubmitted] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -34,6 +40,8 @@ export default function NewVesselPage() {
     }
   };
 
+  if (!canCreate && !permissionsReady) return <AccessPending />;
+
   return (
     <div className="gecko-stack gecko-stack-xl" style={{ maxWidth: 1040, margin: '0 auto' }}>
       <nav className="gecko-breadcrumb" aria-label="Breadcrumb">
@@ -50,16 +58,24 @@ export default function NewVesselPage() {
 
       <ErrorBanner error={error} />
 
-      <div className="gecko-card" style={{ padding: 24 }}>
-        <VesselForm value={form} onChange={setForm} isNew readOnly={false} errors={errors} apiError={error} />
-      </div>
+      {!canCreate ? (
+        <div role="alert" className="gecko-alert gecko-alert-warning">
+          Adding a vessel needs the rights to create and save vessels (mdm.vessel.create and .save).
+        </div>
+      ) : (
+        <>
+          <div className="gecko-card" style={{ padding: 24 }}>
+            <VesselForm value={form} onChange={setForm} isNew readOnly={false} errors={errors} apiError={error} />
+          </div>
 
-      <div className="gecko-row" style={{ gap: 8, justifyContent: 'flex-end' }}>
-        <Link href="/masters/vessels" className="gecko-btn gecko-btn-outline">Cancel</Link>
-        <button className="gecko-btn gecko-btn-primary" onClick={save} disabled={saving}>
-          <Icon name="save" size={16} /> {saving ? 'Saving…' : 'Add vessel'}
-        </button>
-      </div>
+          <div className="gecko-row" style={{ gap: 8, justifyContent: 'flex-end' }}>
+            <Link href="/masters/vessels" className="gecko-btn gecko-btn-outline">Cancel</Link>
+            <button className="gecko-btn gecko-btn-primary" onClick={save} disabled={saving}>
+              <Icon name="save" size={16} /> {saving ? 'Saving…' : 'Add vessel'}
+            </button>
+          </div>
+        </>
+      )}
     </div>
   );
 }

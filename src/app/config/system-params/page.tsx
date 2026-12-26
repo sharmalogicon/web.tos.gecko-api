@@ -4,11 +4,12 @@ import { useSearchParams } from 'next/navigation';
 import { Icon } from '@/components/ui/Icon';
 import { useApi, useApiList } from '@/lib/api/use-api';
 import { useSession } from '@/lib/auth/session';
+import { READ_ONLY_NOTE, RIGHTS } from '@/lib/auth/rights';
 import {
   DATE_PARTS, NUMBER_SERIES_PATH, RESET_PERIODS, deleteSeries, previewNumber, saveSeries, settingsPath,
   type NumberSeries, type TenantSetting,
 } from '@/lib/api/system-params';
-import { EditableTable } from '@/app/masters/lookups/_components/EditableTable';
+import { EditableTable, useTableRights } from '@/app/masters/lookups/_components/EditableTable';
 import { SettingsTable } from './_components/SettingsSection';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
 import { Modal } from '@/components/ui/Modal';
@@ -49,7 +50,12 @@ export default function SystemParamsPage() {
 function SystemParams() {
   const { can } = useSession();
   const asked = useSearchParams().get('section');
-  const canManage = can('mdm.config.manage');
+  // One right per button: a setting is changed on .edit AND .save (with .edit
+  // alone the values show read-only); number series new / edit / delete are
+  // the one right mdm.number_series.manage.
+  const canEditSetting = can(RIGHTS.setting.edit);
+  const canChangeSetting = canEditSetting && can(RIGHTS.setting.save);
+  const seriesRights = useTableRights(RIGHTS.setting.numberSeries);
   const { data: branches } = useApiList<Branch>('/api/branches?pageSize=100');
   const [branchId, setBranchId] = useState<string | null>(null);
   const branch = branchId ?? branches?.[0]?.branchId ?? null;
@@ -106,12 +112,15 @@ function SystemParams() {
 
         <div className="gecko-flex-1" style={{ minWidth: 0 }}>
           {section.kind === 'module' ? (
-            <SettingsTable
-              settings={(settings.data ?? []).filter(s => s.owningModule === section.module)}
-              branchId={branch}
-              canManage={canManage}
-              onSaved={settings.reload}
-            />
+            <>
+              {canEditSetting && !canChangeSetting && <div className="gecko-cell-meta">{READ_ONLY_NOTE}</div>}
+              <SettingsTable
+                settings={(settings.data ?? []).filter(s => s.owningModule === section.module)}
+                branchId={branch}
+                canManage={canChangeSetting}
+                onSaved={settings.reload}
+              />
+            </>
           ) : (
             <EditableTable<NumberSeries>
               columns={[
@@ -157,7 +166,7 @@ function SystemParams() {
                 includeBranchCode: false, datePartFormat: 'YY', resetPeriod: 'YEARLY', numberLength: 6, startNumber: 1,
                 isGapFreeRequired: false, isActive: true,
               })}
-              canManage={canManage}
+              rights={seriesRights}
               noun="Number series"
               searchText={s => `${s.seriesKey} ${s.description ?? ''} ${s.prefix ?? ''}`}
               onSave={async draft => { await saveSeries(draft); series.reload(); }}

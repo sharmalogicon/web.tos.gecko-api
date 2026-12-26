@@ -1,4 +1,5 @@
 import { CHARGES_PATH } from './charges';
+import { RIGHTS } from '../auth/rights';
 
 /**
  * AD-HOC CHARGES — every keyed (open-price) VAS line over a range of depot days.
@@ -11,7 +12,8 @@ import { CHARGES_PATH } from './charges';
  */
 
 export const ADHOC_CHARGES_PATH = `${CHARGES_PATH}/adhoc`;
-export const ADHOC_CHARGES_PERMISSION = 'revenue.charge.view';
+/** Screen only: the API checks revenue.charge.view; the screen also asks for the report's own right. */
+export const ADHOC_CHARGES_PERMISSION = RIGHTS.adhoc.view;
 
 export const adhocChargesPath = (branchId: string, from: string, to: string) =>
   `${ADHOC_CHARGES_PATH}?branchId=${encodeURIComponent(branchId)}&from=${from}&to=${to}`;

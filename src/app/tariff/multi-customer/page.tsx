@@ -16,8 +16,8 @@
  *   2. upload it back — validated and previewed, NOTHING applied;
  *   3. confirm (all of it) or cancel.
  *
- * Confirm needs `revenue.tariff.approve` on top of `revenue.import.manage`,
- * because there is no separate approval step: confirming makes prices live.
+ * Confirm needs `revenue.import.confirm`, alone (one right per button,
+ * 2026-12-26; it replaces import + approve): confirming makes prices live.
  * The button is not shown without it rather than answering 403 after the wait.
  *
  * Bound to /api/revenue/tariffs/multi-customer/*, which is built and runs
@@ -31,6 +31,7 @@ import { Modal } from '@/components/ui/Modal';
 import { useToast } from '@/components/ui/Toast';
 import { useSession } from '@/lib/auth/session';
 import { AccessPending } from '@/components/ui/AccessPending';
+import { RIGHTS } from '@/lib/auth/rights';
 import { useFacility } from '@/lib/api/facility';
 import { ApiError } from '@/lib/api/problem';
 import { PartyPicker } from '@/components/ui/PartyPicker';
@@ -82,8 +83,11 @@ export default function MultiCustomerTariffPage() {
   const { branch } = useFacility();
   const branchId = branch?.branchId ?? '';
 
-  const mayImport = can('revenue.import.manage');
-  const mayApprove = can('revenue.tariff.approve');
+  // One right per button (src/lib/auth/rights.ts); tariffs are tenant-wide.
+  /** Upload and preview. */
+  const mayImport = can(RIGHTS.import.manage);
+  /** Confirm (new prices go live): revenue.import.confirm alone. */
+  const mayApprove = can(RIGHTS.import.confirm);
 
   const [picked, setPicked] = useState<PickedCustomer[]>([]);
   const [effectiveOn, setEffectiveOn] = useState(todayLocal());
@@ -171,7 +175,7 @@ export default function MultiCustomerTariffPage() {
       <div className="gecko-stack gecko-mc-page">
         <div role="alert" className="gecko-alert gecko-alert-error gecko-row gecko-gap-2h">
           <Icon name="alertCircle" size={16} />
-          <span>Uploading tariffs needs the <strong>revenue.import.manage</strong> right. Ask an administrator.</span>
+          <span>Uploading tariffs needs the <strong>{RIGHTS.import.manage}</strong> right. Ask an administrator.</span>
         </div>
       </div>
     );
@@ -398,7 +402,7 @@ export default function MultiCustomerTariffPage() {
               <div className="gecko-row gecko-row-right gecko-gap-2">
                 {permissionsReady && !mayApprove && (
                   <span className="gecko-cell-meta gecko-flex-1">
-                    Confirming makes prices live, which needs the <strong>revenue.tariff.approve</strong> right.
+                    Confirming makes prices live, which needs the <strong>{RIGHTS.import.confirm}</strong> right.
                     Someone who has it can confirm this batch.
                   </span>
                 )}

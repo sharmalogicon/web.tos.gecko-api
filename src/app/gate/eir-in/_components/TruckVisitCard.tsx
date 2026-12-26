@@ -30,12 +30,14 @@ import { DateField } from '@/components/ui/DateField';
  */
 
 export function TruckVisitCard({
-  truck, onChange, locked, visitNo, modeLabel, fieldError,
+  truck, onChange, locked, clockLocked = false, visitNo, modeLabel, fieldError,
 }: {
   truck: TruckDetails;
   onChange: (patch: Partial<TruckDetails>) => void;
   /** True once the Save has opened the visit — the server owns the truck now. */
   locked: boolean;
+  /** True without tos.gate.backdate: the gate time is read-only and the Save uses "now". */
+  clockLocked?: boolean;
   visitNo: string | null;
   modeLabel: string;
   fieldError: (field: string) => string | undefined;
@@ -136,10 +138,11 @@ export function TruckVisitCard({
             server owns the arrival time. */}
         {/* Two columns: a date and a 24-hour time side by side do not fit in one. */}
         <GateField label="Gate date &amp; time" required span={2}
+          hint={clockLocked && !locked ? 'Saved as the time of Save. Dating a move back needs the back-date right.' : undefined}
           error={fieldError('transactionAt') ?? fieldError('truck.arrivedAt') ?? clockIssue ?? undefined}>
           {/* 24-hour, whatever the PC's language: a native datetime-local box
               shows AM/PM on one set to US English (owner 2026-12-15). */}
-          <DateField withTime value={truck.transactionAt} disabled={locked}
+          <DateField withTime value={truck.transactionAt} disabled={locked || clockLocked}
             max={localInputValue(now).slice(0, 10)} invalid={!!(fieldError('transactionAt') ?? fieldError('truck.arrivedAt') ?? clockIssue)}
             aria-label="Gate date"
             onChange={v => onChange({ transactionAt: v })} />

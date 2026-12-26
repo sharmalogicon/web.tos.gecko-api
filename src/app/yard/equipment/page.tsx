@@ -2,7 +2,9 @@
 import React from 'react';
 import { useFacility } from '@/lib/api/facility';
 import { useSession } from '@/lib/auth/session';
-import { YARD_MANAGE, useYardSettings } from '@/lib/api/yard-map';
+import { useYardSettings } from '@/lib/api/yard-map';
+import { RIGHTS } from '@/lib/auth/rights';
+import { ScreenAccessBlock, useScreenAccess } from '@/components/yard/ScreenAccess';
 import { MACHINE_KINDS, saveMachine, useYardEquipment, type HandlingEquipment } from '@/lib/api/yard-work';
 import { EditableTable } from '../../masters/lookups/_components/EditableTable';
 import { YardMapOff } from '@/components/yard/YardMapOff';
@@ -25,21 +27,31 @@ const SIZES = [20, 40, 45].map(v => ({ value: String(v), label: `${v}'` }));
  * left the depot is `isActive: false`, which stops it being picked for new work
  * and leaves what it did alone.
  *
- * Reading needs `tos.gate.view`; changing anything needs `tos.yard.manage` at
- * this depot, and without it the table is simply read-only.
+ * The API reads with `tos.gate.view`; the screen itself needs
+ * `tos.yard.machine.view` (screen only). At this depot, New needs
+ * `tos.yard.machine.create` + `.save`, Edit `tos.yard.machine.edit` and its Save
+ * `tos.yard.machine.save`; without them the table is simply read-only.
  */
 export default function YardEquipmentPage() {
   const { branch } = useFacility();
   const { mapEnabled, loading: settingsLoading, denied } = useYardSettings();
   const { canAt } = useSession();
   const branchId = branch?.branchId ?? null;
-  const canManage = canAt(YARD_MANAGE, branchId);
-  const machines = useYardEquipment(mapEnabled ? branchId : null);
+  const access = useScreenAccess(RIGHTS.yard.machineView, branchId);
+  const rights = {
+    create: !!branchId && canAt(RIGHTS.yard.machineCreate, branchId),
+    edit: !!branchId && canAt(RIGHTS.yard.machineEdit, branchId),
+    save: !!branchId && canAt(RIGHTS.yard.machineSave, branchId),
+    // No delete, on purpose (above).
+    delete: false,
+  };
+  const machines = useYardEquipment(mapEnabled && access === 'yes' ? branchId : null);
 
   if (settingsLoading) {
     return <div className="gecko-empty-card gecko-yard-loading">Checking what this depot records…</div>;
   }
   if (!mapEnabled) return <YardMapOff where={branch?.displayName} denied={denied} />;
+  if (access !== 'yes') return <ScreenAccessBlock state={access} screen="Yard machines" />;
 
   return (
     <div className="gecko-stack gecko-stack-xl gecko-machines">
@@ -73,7 +85,7 @@ export default function YardEquipmentPage() {
           handlesFull: true, handlesEmpty: true, maxSizeFt: null, maxTier: null, isActive: true,
           doneLast24h: 0, rowVersion: '',
         })}
-        canManage={canManage && !!branchId}
+        rights={rights}
         noun="Machine"
         searchText={m => `${m.equipmentCode} ${m.name ?? ''} ${m.kind}`}
         onSave={async draft => {

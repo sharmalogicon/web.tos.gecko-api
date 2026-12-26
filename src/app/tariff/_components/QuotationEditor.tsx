@@ -9,6 +9,8 @@ import { apiSend } from '@/lib/api/client';
 import { ApiError } from '@/lib/api/problem';
 import { useApiList } from '@/lib/api/use-api';
 import { useSession } from '@/lib/auth/session';
+import { READ_ONLY_NOTE, RIGHTS } from '@/lib/auth/rights';
+import { AccessPending } from '@/components/ui/AccessPending';
 import { Fact } from '@/components/ui/Fact';
 import { ExcelImportPanel } from './ExcelImportPanel';
 import { isReasonCancelled, useChangeReason } from './ChangeReason';
@@ -67,7 +69,7 @@ export interface QuotationInitial {
 export function QuotationEditor({ initial }: { initial?: QuotationInitial }) {
   const router = useRouter();
   const { toast } = useToast();
-  const { can, status } = useSession();
+  const { can, status, permissionsReady } = useSession();
   const { catalogs, errors: catalogErrors, loading: catalogsLoading } = useTariffCatalogs(MODULE_CODE);
   const { data: branches } = useApiList<Branch>('/api/branches?pageSize=100');
 
@@ -130,8 +132,17 @@ export function QuotationEditor({ initial }: { initial?: QuotationInitial }) {
   const [rateSetError, setRateSetError] = useState<string | null>(null);
   const [freeErrs, setFreeErrs] = useState<{ rows: Map<string, Record<string, string[]>>; whole: string | null }>({ rows: new Map(), whole: null });
 
-  const canManage = can('revenue.tariff.manage');
-  const canImport = can('revenue.import.manage');
+  /**
+   * ONE RIGHT PER BUTTON (src/lib/auth/rights.ts). Tariffs are tenant-wide,
+   * so `can()`. A new quotation opens on `.create`; an existing one on `.edit`
+   * while a draft and `.edit_approved` once approved. Every save needs `.save`;
+   * without it the form opens read-only and says so.
+   */
+  const openRight = !initial ? RIGHTS.tariff.create
+    : initial.schedule.status === 'APPROVED' ? RIGHTS.tariff.editApproved : RIGHTS.tariff.edit;
+  const mayOpen = can(openRight);
+  const readOnly = permissionsReady && !can(RIGHTS.tariff.save);
+  const canImport = can(RIGHTS.import.manage) && !readOnly;
 
   const suggestedNo = useMemo(() => {
     const party = customer ?? agent ?? forwarder;
@@ -269,11 +280,12 @@ export function QuotationEditor({ initial }: { initial?: QuotationInitial }) {
     router.push(`/tariff/plans/${id}`);
   }
 
-  if (status === 'authenticated' && !canManage) {
+  if (status === 'authenticated' && !mayOpen && !permissionsReady) return <AccessPending />;
+  if (status === 'authenticated' && !mayOpen) {
     return (
       <div className="gecko-stack" style={{ padding: 24 }}>
         <div role="alert" className="gecko-alert gecko-alert-warning gecko-row" style={{ gap: 10 }}>
-          <Icon name="alertCircle" size={16} /><span>You need revenue.tariff.manage to draft a quotation.</span>
+          <Icon name="alertCircle" size={16} /><span>You need {openRight} to {initial ? 'change this tariff' : 'draft a quotation'}.</span>
         </div>
         <Link href="/tariff/plans" className="gecko-btn gecko-btn-outline gecko-btn-sm">Back to schedules</Link>
       </div>
@@ -311,9 +323,13 @@ export function QuotationEditor({ initial }: { initial?: QuotationInitial }) {
             <Icon name="fileText" size={14} /> {saving === 'excel' ? 'Creating…' : created ? 'Draft saved' : 'Save draft & load from Excel'}
           </button>
         )}
-        <button className="gecko-btn gecko-btn-primary gecko-btn-sm" disabled={saving !== null} onClick={() => save('save')}>
-          <Icon name="save" size={14} /> {saving === 'save' ? 'Saving…' : created ? 'Save draft again' : 'Save draft'}
-        </button>
+        {readOnly
+          ? <span className="gecko-cell-meta">{READ_ONLY_NOTE}</span>
+          : (
+            <button className="gecko-btn gecko-btn-primary gecko-btn-sm" disabled={saving !== null} onClick={() => save('save')}>
+              <Icon name="save" size={14} /> {saving === 'save' ? 'Saving…' : created ? 'Save draft again' : 'Save draft'}
+            </button>
+          )}
       </div>
 
       {/* Validity strip — the same four facts the view/edit page shows, read
@@ -330,7 +346,8 @@ export function QuotationEditor({ initial }: { initial?: QuotationInitial }) {
         </div>
       </div>
 
-      <div className="gecko-stack gecko-stack-lg" style={{ flex: 1, padding: 24, maxWidth: 'var(--gecko-container-max)', width: '100%', margin: '0 auto' }}>
+      {/* Without revenue.tariff.save every field and row button reads only. */}
+      <fieldset disabled={readOnly} className="gecko-stack gecko-stack-lg gecko-readonly-fieldset" style={{ flex: 1, padding: 24, maxWidth: 'var(--gecko-container-max)', width: '100%', margin: '0 auto' }}>
         {banner && (
           <div role="alert" className="gecko-alert gecko-alert-error gecko-row" style={{ gap: 10 }}>
             <Icon name="alertCircle" size={16} /><span className="gecko-flex-1">{banner}</span>
@@ -564,7 +581,7 @@ export function QuotationEditor({ initial }: { initial?: QuotationInitial }) {
         />
 
 
-      </div>
+      </fieldset>
       {reasonDialog}
     </div>
   );

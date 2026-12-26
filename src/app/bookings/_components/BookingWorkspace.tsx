@@ -6,6 +6,9 @@ import { defaultHandoverMode, handoverModesFor } from '@/lib/api/tos';
 import { ApiError, problemOf } from '@/lib/api/problem';
 import { useFacility } from '@/lib/api/facility';
 import { useSession } from '@/lib/auth/session';
+import { RIGHTS, READ_ONLY_NOTE } from '@/lib/auth/rights';
+import { AccessPending } from '@/components/ui/AccessPending';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { PartyPicker } from '@/components/ui/PartyPicker';
 import { PartyName } from '@/components/ui/PartyName';
 import { BookingPrintMenu } from './BookingPrintMenu';
@@ -526,10 +529,13 @@ const STATUS_STYLE: Record<ContainerStatus, { dot: string; label: string; color:
 /** One row of /api/master/equipment-types: '20GP', '40HC', '45RF'… */
 interface EquipmentTypeRow { typeCode: string; descriptionEn: string; lengthFt: number }
 
-function ContainerDrawer({ container, onClose, onDuplicate, onDelete, onSave, requirements, readOnly = false }: {
+function ContainerDrawer({ container, onClose, onDuplicate, onDelete, onSave, requirements, readOnly = false, canDuplicate = true, canDelete = true }: {
   container: Container; onClose: () => void;
-  /** CLOSED or CANCELLED booking: the box can be read, not changed. */
+  /** CLOSED or CANCELLED booking, or no right to change it: the box can be read, not changed. */
   readOnly?: boolean;
+  /** Duplicate adds a box (.container.add); Delete takes one off (.container.delete). */
+  canDuplicate?: boolean;
+  canDelete?: boolean;
   onDuplicate: () => void; onDelete: () => void;
   /** Saves ONE box and returns the server's field errors, or null when it took it. */
   onSave: (c: Container) => Promise<Record<string, string[]> | null>;
@@ -892,8 +898,8 @@ function ContainerDrawer({ container, onClose, onDuplicate, onDelete, onSave, re
               would be accepted, so nothing here is offered. */}
           {!readOnly && (
             <>
-              <button onClick={onDuplicate} className="gecko-btn gecko-btn-ghost gecko-btn-sm" style={{ color: 'var(--gecko-text-secondary)' }}><Icon name="copy" size={13} /> Duplicate</button>
-              <button onClick={onDelete}    className="gecko-btn gecko-btn-ghost gecko-btn-sm" style={{ color: 'var(--gecko-danger-600)' }}><Icon name="trash" size={13} /> Delete</button>
+              {canDuplicate && <button onClick={onDuplicate} className="gecko-btn gecko-btn-ghost gecko-btn-sm" style={{ color: 'var(--gecko-text-secondary)' }}><Icon name="copy" size={13} /> Duplicate</button>}
+              {canDelete && <button onClick={onDelete}    className="gecko-btn gecko-btn-ghost gecko-btn-sm" style={{ color: 'var(--gecko-danger-600)' }}><Icon name="trash" size={13} /> Delete</button>}
             </>
           )}
           <div className="gecko-flex-1" />
@@ -930,8 +936,12 @@ function Derived({ label, value, mono }: { label: string; value: React.ReactNode
  * Save button lives up in the sticky bar and because step 1 is ONE call —
  * POST /api/tos/bookings with requirements: [] — not a save per panel.
  */
-function TabVoyage({ form, patch, created, dirty, readOnly, direction, canOverride, needsVessel, portsRequired, onSave, saving, missing, saveError, branchId, sameRefSaved }: {
+function TabVoyage({ form, patch, created, dirty, readOnly, direction, canOverride, canEdit, canSave, needsVessel, portsRequired, onSave, saving, missing, saveError, branchId, sameRefSaved }: {
   form: HeaderForm;
+  /** May open the form: .edit on a saved booking, .create on a new one. */
+  canEdit: boolean;
+  /** May save it (.save). Without it the form reads, with READ_ONLY_NOTE. */
+  canSave: boolean;
   /** The depot the booking is (or will be) at — the same-ref lookup is per depot. */
   branchId: string | null;
   /** From the booking detail: other bookings with the saved booking / B/L no. */
@@ -957,7 +967,9 @@ function TabVoyage({ form, patch, created, dirty, readOnly, direction, canOverri
   // A booking that does not exist yet is always being typed into. A CLOSED or
   // CANCELLED one never is, whatever the toggle was last left on.
   const [editing, setEditing] = useState(true);
-  const editMode = !readOnly && (created === null || editing);
+  // Without .save the form opens read-only (it says so at the bottom).
+  const editMode = !readOnly && canEdit && canSave && (created === null || editing);
+  const viewOnly = !readOnly && canEdit && !canSave;
 
   // While typing: ask the API as the number changes. Read-only: the detail
   // already carries the answer for the saved number.
@@ -1008,7 +1020,7 @@ function TabVoyage({ form, patch, created, dirty, readOnly, direction, canOverri
       <div>
         <div className="gecko-row gecko-row-between gecko-mb-4">
           <div className="gecko-eyebrow gecko-row"><Icon name="users" size={14} /> Parties</div>
-          {created && !readOnly && (
+          {created && !readOnly && canEdit && canSave && (
             <button onClick={() => setEditing(!editing)} className="gecko-btn gecko-btn-ghost gecko-btn-sm" style={{ fontSize: 11 }}>
               <Icon name={editing ? 'x' : 'edit'} size={13} /> {editing ? 'Cancel' : 'Edit'}
             </button>
@@ -1157,7 +1169,8 @@ function TabVoyage({ form, patch, created, dirty, readOnly, direction, canOverri
         )}
         {!saveError && (
           <div className="gecko-cell-meta gecko-flex-1">
-            {created
+            {viewOnly ? READ_ONLY_NOTE
+              : created
               ? (dirty
                 ? <>Unsaved changes to <strong>{created.orderNo}</strong>.</>
                 : <>Saved as <strong>{created.orderNo}</strong>.</>)
@@ -1173,7 +1186,7 @@ function TabVoyage({ form, patch, created, dirty, readOnly, direction, canOverri
         */}
         {/* THE save. Creating the booking the first time, saving changes after
             — one button, at the bottom of the form it belongs to. */}
-        {!readOnly && (!created || dirty) && (
+        {!readOnly && canEdit && canSave && (!created || dirty) && (
           <button className="gecko-btn gecko-btn-primary gecko-btn-sm"
             disabled={saving || !!missing}
             title={missing ?? undefined}
@@ -1207,7 +1220,11 @@ function PortField({ label, value, required, editMode, seaportsFirst, onChange }
 }
 
 
-function TabContainers({ containers, requirements, onSelectContainer, onAddContainer, onDeleteContainer, orderTypeCode, selected, setSelected, canAddContainers, readOnly, onAddMultiple, onDeleteMany, onSetHandover, handoverModes }: {
+function TabContainers({ containers, requirements, onSelectContainer, onAddContainer, onDeleteContainer, orderTypeCode, selected, setSelected, canAddContainers, canAddBox, canEditBox, canDeleteBox, readOnly, onAddMultiple, onDeleteMany, onSetHandover, handoverModes }: {
+  /** One right per button: add (one or many), edit and delete a box. */
+  canAddBox: boolean;
+  canEditBox: boolean;
+  canDeleteBox: boolean;
   onSelectContainer: (c: Container) => void;
   onAddContainer: () => void;
   onDeleteContainer: (id: string) => void;
@@ -1295,6 +1312,9 @@ function TabContainers({ containers, requirements, onSelectContainer, onAddConta
             </span>
           )}
           {!readOnly && <BulkActionsMenu
+            canAdd={canAddBox}
+            canEdit={canEditBox}
+            canDelete={canDeleteBox}
             selectedCount={selected.size}
             totalCount={filtered.length}
             onSelectAll={() => setSelected(new Set(filtered.map(c => c.id)))}
@@ -1400,9 +1420,9 @@ function TabContainers({ containers, requirements, onSelectContainer, onAddConta
                     <td className="gecko-cell-meta" style={{ fontFamily: 'var(--gecko-font-mono)', whiteSpace: 'nowrap' }}>{c.pickupDate}</td>
                     <td onClick={e => e.stopPropagation()}>
                       <div className="gecko-row gecko-row-right" style={{ gap: 2 }}>
-                        <button onClick={() => onSelectContainer(c)} className="gecko-icon-btn-ghost" title={readOnly ? 'View' : 'Edit'}><Icon name={readOnly ? 'eye' : 'edit'} size={13} /></button>
-                        <button className="gecko-icon-btn-ghost" title="Duplicate"><Icon name="copy" size={13} /></button>
-                        <button onClick={() => onDeleteContainer(c.id)} className="gecko-icon-btn-ghost" style={{ color: 'var(--gecko-danger-400)' }} title="Delete"><Icon name="trash" size={13} /></button>
+                        <button onClick={() => onSelectContainer(c)} className="gecko-icon-btn-ghost" title={readOnly || !canEditBox ? 'View' : 'Edit'}><Icon name={readOnly || !canEditBox ? 'eye' : 'edit'} size={13} /></button>
+                        {canAddBox && <button className="gecko-icon-btn-ghost" title="Duplicate"><Icon name="copy" size={13} /></button>}
+                        {canDeleteBox && <button onClick={() => onDeleteContainer(c.id)} className="gecko-icon-btn-ghost" style={{ color: 'var(--gecko-danger-400)' }} title="Delete"><Icon name="trash" size={13} /></button>}
                       </div>
                     </td>
                   </tr>
@@ -1412,6 +1432,7 @@ function TabContainers({ containers, requirements, onSelectContainer, onAddConta
                         <ExpandedContainerPanel
                           container={c}
                           orderType={orderType}
+                          canEdit={canEditBox}
                           onManageVAS={() => setVasDrawer({ mode: 'single', containerIds: [c.id] })}
                           onEdit={() => onSelectContainer(c)}
                         />
@@ -1473,18 +1494,24 @@ function TabContainers({ containers, requirements, onSelectContainer, onAddConta
  * what actually turned up are different numbers, and the difference is the thing
  * worth seeing. The boxes carry their own weight and volume separately.
  */
-function TabCargo({ form, patch, created, readOnly, onSave, saving, error }: {
+function TabCargo({ form, patch, created, readOnly, canEdit, canSave, onSave, saving, error }: {
   form: HeaderForm;
   patch: (p: Partial<HeaderForm>) => void;
   created: SavedBooking | null;
   /** CLOSED or CANCELLED: every field reads, nothing writes. */
   readOnly: boolean;
+  /** May open the form (.edit, or .create on a new booking). */
+  canEdit: boolean;
+  /** May save it (.save). Without it the fields read, with READ_ONLY_NOTE. */
+  canSave: boolean;
   onSave: () => void;
   saving: boolean;
   error: ApiError | null;
 }) {
   const uoms = useCodeList('UOM');
   const err = (f: string) => error?.forField(f);
+  // No right to change it: every field reads.
+  const locked = readOnly || !canEdit || !canSave;
 
   return (
     <div className="gecko-stack gecko-stack-xl" style={{ padding: '24px', maxWidth: 820 }}>
@@ -1497,13 +1524,13 @@ function TabCargo({ form, patch, created, readOnly, onSave, saving, error }: {
       <div className="gecko-grid-2">
         <div className="gecko-form-group">
           <label className="gecko-label">Total Qty</label>
-          <input className="gecko-input" type="number" min={1} value={form.totalQty} placeholder="—"
+          <input className="gecko-input" type="number" min={1} value={form.totalQty} placeholder="—" disabled={locked}
             onChange={e => patch({ totalQty: e.target.value })} />
           {err('totalQty') && <div className="gecko-field-error">{err('totalQty')}</div>}
         </div>
         <div className="gecko-form-group">
           <label className="gecko-label">UOM</label>
-          <select className="gecko-input" value={form.uomCode} onChange={e => patch({ uomCode: e.target.value })}>
+          <select className="gecko-input" value={form.uomCode} disabled={locked} onChange={e => patch({ uomCode: e.target.value })}>
             <option value="">—</option>
             {uoms.values.map(u => <option key={u.code} value={u.code}>{u.code} — {u.descriptionEn}</option>)}
           </select>
@@ -1512,14 +1539,14 @@ function TabCargo({ form, patch, created, readOnly, onSave, saving, error }: {
         <div className="gecko-form-group">
           <label className="gecko-label">Total Weight (KGS)</label>
           <input className="gecko-input gecko-text-mono" type="number" min={0} step="0.01"
-            value={form.totalWeightKg} placeholder="0.00"
+            value={form.totalWeightKg} placeholder="0.00" disabled={locked}
             onChange={e => patch({ totalWeightKg: e.target.value })} />
           {err('totalWeightKg') && <div className="gecko-field-error">{err('totalWeightKg')}</div>}
         </div>
         <div className="gecko-form-group">
           <label className="gecko-label">Total Volume (CBM)</label>
           <input className="gecko-input gecko-text-mono" type="number" min={0} step="0.01"
-            value={form.totalVolumeCbm} placeholder="0.00"
+            value={form.totalVolumeCbm} placeholder="0.00" disabled={locked}
             onChange={e => patch({ totalVolumeCbm: e.target.value })} />
           {err('totalVolumeCbm') && <div className="gecko-field-error">{err('totalVolumeCbm')}</div>}
         </div>
@@ -1530,33 +1557,33 @@ function TabCargo({ form, patch, created, readOnly, onSave, saving, error }: {
         {/* NOT free text: the API checks it against master data and answers
             "Unknown commodity 'ELECTRONICS'". A typed box here is a guaranteed
             400, so the list is offered — and said plainly when it is empty. */}
-        <CommoditySelect value={form.commodityCode} onChange={v => patch({ commodityCode: v })} />
+        <CommoditySelect value={form.commodityCode} disabled={locked} onChange={v => patch({ commodityCode: v })} />
         {err('commodityCode') && <div className="gecko-field-error">{err('commodityCode')}</div>}
       </div>
 
       <div className="gecko-form-group">
         <label className="gecko-label">Cargo Category</label>
-        <CargoCategorySelect value={form.cargoCategoryCode} onChange={v => patch({ cargoCategoryCode: v })} />
+        <CargoCategorySelect value={form.cargoCategoryCode} disabled={locked} onChange={v => patch({ cargoCategoryCode: v })} />
         {err('cargoCategoryCode') && <div className="gecko-field-error">{err('cargoCategoryCode')}</div>}
       </div>
 
       <div className="gecko-form-group">
         <label className="gecko-label">Marks &amp; Nos</label>
-        <textarea className="gecko-input" rows={2} maxLength={200} value={form.marksAndNos}
+        <textarea className="gecko-input" rows={2} maxLength={200} value={form.marksAndNos} disabled={locked}
           style={{ resize: 'vertical' }} onChange={e => patch({ marksAndNos: e.target.value })} />
         {err('marksAndNos') && <div className="gecko-field-error">{err('marksAndNos')}</div>}
       </div>
 
       <div className="gecko-form-group">
         <label className="gecko-label">Special Instructions</label>
-        <textarea className="gecko-input" rows={3} maxLength={1000} value={form.specialInstruction}
+        <textarea className="gecko-input" rows={3} maxLength={1000} value={form.specialInstruction} disabled={locked}
           style={{ resize: 'vertical' }} onChange={e => patch({ specialInstruction: e.target.value })} />
         {err('specialInstruction') && <div className="gecko-field-error">{err('specialInstruction')}</div>}
       </div>
 
       <div className="gecko-form-group">
         <label className="gecko-label">Remarks</label>
-        <textarea className="gecko-input" rows={2} maxLength={1000} value={form.remarks}
+        <textarea className="gecko-input" rows={2} maxLength={1000} value={form.remarks} disabled={locked}
           style={{ resize: 'vertical' }} onChange={e => patch({ remarks: e.target.value })} />
         {err('remarks') && <div className="gecko-field-error">{err('remarks')}</div>}
       </div>
@@ -1567,10 +1594,14 @@ function TabCargo({ form, patch, created, readOnly, onSave, saving, error }: {
             an object — so a refusal showed nothing at all (fixed 2026-12-16). */}
         {error && Object.keys(error.fieldErrors).length === 0
           ? <div className="gecko-field-error gecko-flex-1" role="alert">{error.message}</div>
-          : <div className="gecko-cell-meta gecko-flex-1">Declared by the shipper — not summed from the boxes.</div>}
-        <button className="gecko-btn gecko-btn-primary gecko-btn-sm" disabled={saving || !created || readOnly} onClick={onSave}>
-          <Icon name="save" size={13} /> {saving ? 'Saving…' : 'Save Cargo Details'}
-        </button>
+          : <div className="gecko-cell-meta gecko-flex-1">
+              {!readOnly && canEdit && !canSave ? READ_ONLY_NOTE : 'Declared by the shipper — not summed from the boxes.'}
+            </div>}
+        {canEdit && canSave && (
+          <button className="gecko-btn gecko-btn-primary gecko-btn-sm" disabled={saving || !created || readOnly} onClick={onSave}>
+            <Icon name="save" size={13} /> {saving ? 'Saving…' : 'Save Cargo Details'}
+          </button>
+        )}
       </div>
     </div>
   );
@@ -1580,12 +1611,12 @@ function TabCargo({ form, patch, created, readOnly, onSave, saving, error }: {
  * The tenant's commodities. Empty for KORAKIT today, so the control says so
  * rather than inviting a value the API will refuse.
  */
-function CommoditySelect({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+function CommoditySelect({ value, onChange, disabled = false }: { value: string; onChange: (v: string) => void; disabled?: boolean }) {
   const { data } = useApiList<{ commodityCode: string; descriptionEn: string }>('/api/master/commodities?pageSize=500');
   const items = data ?? [];
   return (
     <>
-      <select className="gecko-input" value={value} disabled={items.length === 0}
+      <select className="gecko-input" value={value} disabled={disabled || items.length === 0}
         onChange={e => onChange(e.target.value)}>
         <option value="">Not stated</option>
         {items.map(c => <option key={c.commodityCode} value={c.commodityCode}>{c.commodityCode} — {c.descriptionEn}</option>)}
@@ -1598,10 +1629,10 @@ function CommoditySelect({ value, onChange }: { value: string; onChange: (v: str
 }
 
 /** The tenant's cargo categories, from the CARGO_CATEGORY code list. */
-function CargoCategorySelect({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+function CargoCategorySelect({ value, onChange, disabled = false }: { value: string; onChange: (v: string) => void; disabled?: boolean }) {
   const cargo = useCodeList('CARGO_CATEGORY');
   return (
-    <select className="gecko-input" value={value} onChange={e => onChange(e.target.value)}>
+    <select className="gecko-input" value={value} disabled={disabled} onChange={e => onChange(e.target.value)}>
       <option value="">Not stated</option>
       {cargo.values.map(c => <option key={c.code} value={c.code}>{c.code} — {c.descriptionEn}</option>)}
     </select>
@@ -1651,8 +1682,22 @@ export function BookingWorkspace({ bookingId }: { bookingId?: string }) {
   // One key for this form: a double-click must not raise two bookings (§14).
   const [idempotencyKey] = useState(newIdempotencyKey);
   const { branch } = useFacility();
-  const { can } = useSession();
-  const canOverride = can('tos.cutoff.override');
+  const { can, canAt, permissionsReady } = useSession();
+  // One right per button, at the booking's own depot (a new one: this depot).
+  const rightsBranch = created?.branchId ?? branch?.branchId ?? null;
+  const may = (right: string) => canAt(right, rightsBranch);
+  const canOverride = may(RIGHTS.booking.cutoffOverride);
+  const maySave = may(RIGHTS.booking.save);
+  /** Opens the header form: .edit on a saved booking, .create on a new one. Save inside needs .save. */
+  const mayOpenHeader = bookingId ? may(RIGHTS.booking.edit) : may(RIGHTS.booking.create);
+  const mayClone = may(RIGHTS.booking.clone) && maySave;
+  const mayChangeType = may(RIGHTS.booking.changeType);
+  const mayDelete = may(RIGHTS.booking.delete);
+  const mayTransfer = may(RIGHTS.booking.containerTransfer);
+  const mayAddBox = may(RIGHTS.booking.containerAdd);
+  const mayEditBox = may(RIGHTS.booking.containerEdit);
+  const mayDeleteBox = may(RIGHTS.booking.containerDelete);
+  const mayPrint = may(RIGHTS.booking.print);
 
   const { data: apiOrderTypes } = useApiList<ApiOrderType>('/api/master/order-types?pageSize=200');
 
@@ -2349,6 +2394,22 @@ export function BookingWorkspace({ bookingId }: { bookingId?: string }) {
     { id: 'audit',      label: 'Audit Log',         icon: 'clock'         },
   ] as const;
 
+  // The page itself: a booking needs .view; a new one needs .create AND .save.
+  const mayOpenPage = bookingId
+    ? can(RIGHTS.booking.view)
+    : can(RIGHTS.booking.create) && can(RIGHTS.booking.save);
+  if (!mayOpenPage && !permissionsReady) return <AccessPending />;
+  if (!mayOpenPage) {
+    return (
+      <div className="gecko-card">
+        <EmptyState icon="lock" title="Not your screen"
+          description={bookingId
+            ? `Reading a booking needs ${RIGHTS.booking.view}. Ask a supervisor.`
+            : `Raising a booking needs ${RIGHTS.booking.create} and ${RIGHTS.booking.save}. Ask a supervisor.`} />
+      </div>
+    );
+  }
+
   return (
     <div className="gecko-stack" style={{ gap: 0, maxWidth: '100%' }}>
 
@@ -2375,6 +2436,8 @@ export function BookingWorkspace({ bookingId }: { bookingId?: string }) {
           <select
             value={orderTypeCode}
             onChange={e => attemptOrderTypeChange(e.target.value)}
+            // On a saved booking the order type is read-only without its own right.
+            disabled={!!bookingId && !mayChangeType}
             className="gecko-cell-meta"
             style={{
               fontWeight: 700, padding: '3px 10px', borderRadius: 6,
@@ -2384,7 +2447,7 @@ export function BookingWorkspace({ bookingId }: { bookingId?: string }) {
               cursor: 'pointer',
               height: 26,
             }}
-            title="Change order type — sourced from masters/order-types"
+            title={!!bookingId && !mayChangeType ? 'Changing the order type is not in your role' : 'Change order type — sourced from masters/order-types'}
           >
             <option value="">Choose a work order type…</option>
             {offerableOrderTypes.map(ot => (
@@ -2408,7 +2471,7 @@ export function BookingWorkspace({ bookingId }: { bookingId?: string }) {
           {/* Actions */}
           {/* The booking's OWN forms, from the API, rather than the browser
               printing this screen. Thirteen of them, in the desktop's order. */}
-          <BookingPrintMenu bookingId={created?.bookingId ?? null} cancelled={bookingStatus === 'CANCELLED'} />
+          {mayPrint && <BookingPrintMenu bookingId={created?.bookingId ?? null} cancelled={bookingStatus === 'CANCELLED'} />}
           {created && (
             <Link href={`/billing/statement?orderNo=${encodeURIComponent(created?.orderNo ?? '')}`} className="gecko-btn gecko-btn-ghost gecko-btn-sm" style={{ color: 'var(--gecko-info-600)', textDecoration: 'none' }}>
               <Icon name="fileText" size={13} /> Billing Statement
@@ -2421,14 +2484,18 @@ export function BookingWorkspace({ bookingId }: { bookingId?: string }) {
               {bookingStatus.toLowerCase()}
             </span>
           )}
-          <button className="gecko-btn gecko-btn-outline gecko-btn-sm"
-            disabled={!created || readOnly}
-            title={readOnly ? `This booking is ${bookingStatus.toLowerCase()}` : created ? 'Copy this booking under a new B/L' : 'Save the booking first'}
-            onClick={() => setCloneOpen(true)}>
-            <Icon name="copy" size={13} /> Clone
-          </button>
+          {/* Clone needs .clone + .save; New is not needed. */}
+          {mayClone && (
+            <button className="gecko-btn gecko-btn-outline gecko-btn-sm"
+              disabled={!created || readOnly}
+              title={readOnly ? `This booking is ${bookingStatus.toLowerCase()}` : created ? 'Copy this booking under a new B/L' : 'Save the booking first'}
+              onClick={() => setCloneOpen(true)}>
+              <Icon name="copy" size={13} /> Clone
+            </button>
+          )}
 
-          {/* More menu */}
+          {/* More menu — only when it holds a button this role may press. */}
+          {(mayTransfer || mayDelete) && (
           <div style={{ position: 'relative' }}>
             <button className="gecko-btn gecko-btn-ghost gecko-btn-sm gecko-btn-icon"
               disabled={readOnly}
@@ -2441,7 +2508,7 @@ export function BookingWorkspace({ bookingId }: { bookingId?: string }) {
                 <div onClick={() => setMoreOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 30 }} />
                 <div className="gecko-floating-card" style={{ position: 'absolute', right: 0, top: '110%', zIndex: 40, minWidth: 220, overflow: 'hidden' }}>
                   {[
-                    {
+                    ...(!mayTransfer ? [] : [{
                       icon: 'transferH', label: 'Transfer to Existing Order',
                       color: 'var(--gecko-text-primary)', requiresSelection: true, danger: false,
                       action: () => {
@@ -2459,8 +2526,8 @@ export function BookingWorkspace({ bookingId }: { bookingId?: string }) {
                         }
                         setTransferOpen(true);
                       },
-                    },
-                    ...(created && created.status !== 'OPEN' ? [] : [{
+                    }]),
+                    ...(!mayDelete || (created && created.status !== 'OPEN') ? [] : [{
                       icon: 'trash', label: 'Delete Booking',
                       color: 'var(--gecko-text-primary)', requiresSelection: false, danger: true,
                       action: () => setShowDeleteModal(true),
@@ -2481,6 +2548,7 @@ export function BookingWorkspace({ bookingId }: { bookingId?: string }) {
               </>
             )}
           </div>
+          )}
 
           {/*
             This was ONE button that read "Save" before the booking existed and
@@ -2590,7 +2658,7 @@ export function BookingWorkspace({ bookingId }: { bookingId?: string }) {
           <div style={{ background: 'var(--gecko-bg-surface)' }}>
             {activeTab === 'voyage' && (
               <TabVoyage form={form} patch={patch} created={created} dirty={dirty} readOnly={readOnly} direction={direction}
-                canOverride={canOverride} saving={saving}
+                canOverride={canOverride} canEdit={mayOpenHeader} canSave={maySave} saving={saving}
                 onSave={() => void (created ? putHeader() : saveHeader())}
                 missing={missing} saveError={saveError} needsVessel={needsVessel} portsRequired={portsRequired}
                 branchId={created?.branchId ?? branch?.branchId ?? null} sameRefSaved={sameRefSaved} />
@@ -2602,7 +2670,10 @@ export function BookingWorkspace({ bookingId }: { bookingId?: string }) {
                 onAddContainer={() => setDrawerContainer(blankContainer())}
                 onDeleteContainer={id => setDeleteContainerId(id)}
                 orderTypeCode={orderTypeCode}
-                canAddContainers={created !== null && !readOnly}
+                canAddContainers={created !== null && !readOnly && mayAddBox}
+                canAddBox={mayAddBox}
+                canEditBox={mayEditBox}
+                canDeleteBox={mayDeleteBox}
                 containers={containers}
                 requirements={requirements}
                 onAddMultiple={onAddMultiple}
@@ -2615,6 +2686,7 @@ export function BookingWorkspace({ bookingId }: { bookingId?: string }) {
             )}
             {activeTab === 'cargo' && (
               <TabCargo form={form} patch={patch} created={created} readOnly={readOnly}
+                canEdit={mayOpenHeader} canSave={maySave}
                 onSave={() => void putHeader()} saving={saving} error={saveError} />
             )}
             {activeTab === 'audit' && (
@@ -2689,9 +2761,9 @@ export function BookingWorkspace({ bookingId }: { bookingId?: string }) {
             <div className="gecko-eyebrow gecko-mb-3">Quick Actions</div>
             <div className="gecko-stack gecko-stack-sm" style={{ gap: 6 }}>
               {[
-                { icon: 'plus',       label: 'Add Container',           action: () => { setActiveTab('containers'); setDrawerContainer(blankContainer()); } },
+                ...(mayAddBox ? [{ icon: 'plus', label: 'Add Container', action: () => { setActiveTab('containers'); setDrawerContainer(blankContainer()); } }] : []),
                 { icon: 'fileText',   label: 'View Billing Statement',   action: () => router.push(`/billing/statement?orderNo=${encodeURIComponent(created?.orderNo ?? '')}`) },
-                { icon: 'print',      label: 'Print Booking Advice',     action: () => window.print() },
+                ...(mayPrint ? [{ icon: 'print', label: 'Print Booking Advice', action: () => window.print() }] : []),
               ].map(qa => (
                 <button key={qa.label} onClick={qa.action} className="gecko-row" style={{ gap: 9, padding: '8px 10px', background: 'var(--gecko-bg-surface)', border: '1px solid var(--gecko-border)', borderRadius: 7, cursor: 'pointer', fontFamily: 'inherit', color: 'var(--gecko-text-primary)', fontSize: 12, fontWeight: 500, textAlign: 'left' }}>
                   <div className="gecko-mini-icon gecko-mini-icon-neutral" style={{ width: 24, height: 24, borderRadius: 6 }}>
@@ -2729,7 +2801,10 @@ export function BookingWorkspace({ bookingId }: { bookingId?: string }) {
       {/* ── Container Drawer ── */}
       {drawerContainer && (
         <ContainerDrawer
-          readOnly={readOnly}
+          // A new box needs .container.add; changing a saved one .container.edit.
+          readOnly={readOnly || !(drawerContainer.rowVersion ? mayEditBox : mayAddBox)}
+          canDuplicate={mayAddBox}
+          canDelete={mayDeleteBox}
           container={drawerContainer}
           requirements={requirements}
           onSave={saveContainer}
@@ -2874,9 +2949,11 @@ export function BookingWorkspace({ bookingId }: { bookingId?: string }) {
    Booking helper components
    ────────────────────────────────────────────────────────────────────────── */
 
-function ExpandedContainerPanel({ container, orderType, onManageVAS, onEdit }: {
+function ExpandedContainerPanel({ container, orderType, canEdit, onManageVAS, onEdit }: {
   container: Container;
   orderType: OrderTypeDef | undefined;
+  /** .container.edit: Manage VAS and Edit container show only with it. */
+  canEdit: boolean;
   onManageVAS: () => void;
   onEdit: () => void;
 }) {
@@ -2960,15 +3037,19 @@ function ExpandedContainerPanel({ container, orderType, onManageVAS, onEdit }: {
 
       {/* Action buttons */}
       <div className="gecko-row gecko-row-wrap">
-        <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={onManageVAS}>
-          <Icon name="tag" size={13} />
-          Manage VAS Charges
-          <span className="gecko-pill gecko-pill-neutral" style={{ fontSize: 9, marginLeft: 4 }}>{vasCount}</span>
-        </button>
-        <button className="gecko-btn gecko-btn-ghost gecko-btn-sm" onClick={onEdit}>
-          <Icon name="edit" size={13} />
-          Edit container
-        </button>
+        {canEdit && (
+          <>
+            <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={onManageVAS}>
+              <Icon name="tag" size={13} />
+              Manage VAS Charges
+              <span className="gecko-pill gecko-pill-neutral" style={{ fontSize: 9, marginLeft: 4 }}>{vasCount}</span>
+            </button>
+            <button className="gecko-btn gecko-btn-ghost gecko-btn-sm" onClick={onEdit}>
+              <Icon name="edit" size={13} />
+              Edit container
+            </button>
+          </>
+        )}
         <span style={{ fontSize: 10, color: 'var(--gecko-text-disabled)', marginLeft: 'auto' }}>
           Container <strong className="gecko-mono">{container.containerNo || 'Not nominated'}</strong>
         </span>
@@ -2980,10 +3061,13 @@ function ExpandedContainerPanel({ container, orderType, onManageVAS, onEdit }: {
 /* ── Bulk Actions Menu — mirrors the WinForms context menu ────────────── */
 
 function BulkActionsMenu({
+  canAdd, canEdit, canDelete,
   selectedCount, totalCount,
   onSelectAll, onUnselectAll, onAddMultiple, onUpdateMultiple, onDeleteMultiple,
   onUpdateVAS, onUpdatePUDO, onClearDetails,
 }: {
+  /** One right per item: add many (.container.add), update (.container.edit), delete (.container.delete). */
+  canAdd: boolean; canEdit: boolean; canDelete: boolean;
   selectedCount: number; totalCount: number;
   onSelectAll: () => void; onUnselectAll: () => void;
   onAddMultiple: () => void; onUpdateMultiple: () => void; onDeleteMultiple: () => void;
@@ -3027,12 +3111,16 @@ function BulkActionsMenu({
           {item('checkSquare', `Select all (${totalCount})`, onSelectAll)}
           {item('square',      'Unselect all',                onUnselectAll, { disabled: selectedCount === 0 })}
           <div className="gecko-bulk-menu-divider" />
-          {item('plus',  'Add multiple containers',       onAddMultiple)}
-          {item('edit',  `Update multiple containers${selectedCount > 0 ? ` (${selectedCount})` : ''}`, onUpdateMultiple, { disabled: needSelection })}
-          {item('trash', `Delete multiple containers${selectedCount > 0 ? ` (${selectedCount})` : ''}`, onDeleteMultiple, { disabled: needSelection, danger: true })}
-          <div className="gecko-bulk-menu-divider" />
-          {item('tag',   `Update VAS to selected${selectedCount > 0 ? ` (${selectedCount})` : ''}`,        onUpdateVAS,   { disabled: needSelection })}
-          {item('truck', `Update PU/DO Mode to selected${selectedCount > 0 ? ` (${selectedCount})` : ''}`, onUpdatePUDO,  { disabled: needSelection })}
+          {canAdd && item('plus',  'Add multiple containers',       onAddMultiple)}
+          {canEdit && item('edit',  `Update multiple containers${selectedCount > 0 ? ` (${selectedCount})` : ''}`, onUpdateMultiple, { disabled: needSelection })}
+          {canDelete && item('trash', `Delete multiple containers${selectedCount > 0 ? ` (${selectedCount})` : ''}`, onDeleteMultiple, { disabled: needSelection, danger: true })}
+          {canEdit && (
+            <>
+              <div className="gecko-bulk-menu-divider" />
+              {item('tag',   `Update VAS to selected${selectedCount > 0 ? ` (${selectedCount})` : ''}`,        onUpdateVAS,   { disabled: needSelection })}
+              {item('truck', `Update PU/DO Mode to selected${selectedCount > 0 ? ` (${selectedCount})` : ''}`, onUpdatePUDO,  { disabled: needSelection })}
+            </>
+          )}
           <div className="gecko-bulk-menu-divider" />
           {item('xCircle', 'Clear details', onClearDetails)}
         </div>

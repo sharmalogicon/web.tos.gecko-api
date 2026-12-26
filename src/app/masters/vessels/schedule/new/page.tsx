@@ -8,6 +8,10 @@ import { useApiList } from '@/lib/api/use-api';
 import { apiSend } from '@/lib/api/client';
 import { ApiError } from '@/lib/api/problem';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { AccessPending } from '@/components/ui/AccessPending';
+import { useSession } from '@/lib/auth/session';
+import { RIGHTS } from '@/lib/auth/rights';
 
 /**
  * LIVE — POST /api/tos/vessel-calls (gecko_tos PLAN §4.1, batch A).
@@ -207,6 +211,8 @@ export default function NewVesselCallPage() {
   const [error, setError] = useState<ApiError | null>(null);
 
   const set = (patch: Partial<Header>) => setHeader(prev => ({ ...prev, ...patch }));
+  const { can, permissionsReady } = useSession();
+  const mayCreate = can(RIGHTS.vesselCall.create) && can(RIGHTS.vesselCall.save);
 
   // Suggestions: codes already used on this tenant's calls (MDM has no list endpoints yet).
   const { data: known } = useApiList<CallSummary>('/api/tos/vessel-calls?pageSize=200');
@@ -286,6 +292,17 @@ export default function NewVesselCallPage() {
   const sentCutoffIndex = (i: number) => cutoffs.slice(0, i + 1).filter(c => c.at !== '').length - 1;
 
   const errorCount = error ? Object.keys(error.fieldErrors).length : 0;
+
+  // A new call needs .create AND .save.
+  if (!mayCreate && !permissionsReady) return <AccessPending />;
+  if (!mayCreate) {
+    return (
+      <div className="gecko-card">
+        <EmptyState icon="lock" title="Not your screen"
+          description={`A new vessel call needs ${RIGHTS.vesselCall.create} and ${RIGHTS.vesselCall.save}. Ask a supervisor.`} />
+      </div>
+    );
+  }
 
   return (
     <div className="gecko-stack" style={{ maxWidth: 'var(--gecko-container-max)', margin: '0 auto', gap: 22, paddingBottom: 100 }}>

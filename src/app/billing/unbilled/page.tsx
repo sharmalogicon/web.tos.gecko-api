@@ -20,7 +20,8 @@ import { AccessPending } from '@/components/ui/AccessPending';
 import { useMovements } from '@/lib/api/lookups';
 import { useOrderTypeVocabulary } from '@/lib/api/order-types';
 import { formatDate } from '@/lib/format';
-import { CHARGE_PERMISSIONS, type Unbilled } from '@/lib/api/charges';
+import { type Unbilled } from '@/lib/api/charges';
+import { RIGHTS } from '@/lib/auth/rights';
 import {
   PROGRESS_LABELS, UNBILLED_ORDERS_PATH, UNBILLED_PROGRESS, blankUnbilledQuery, money,
   selectionTotals, unbilledChargesReportPath, unbilledExportPath, unbilledLinesPath, unbilledParams, UNBILLED_LINES_BATCH,
@@ -65,10 +66,16 @@ export default function UnbilledOrdersPage_() {
   const router = useRouter();
   const [invoicing, setInvoicing] = useState(false);
   const toast = useToast();
-  const { can, permissionsReady } = useSession();
+  const { can, canAt, permissionsReady } = useSession();
   const { branch } = useFacility();
   const branchId = branch?.branchId ?? '';
-  const mayView = can(CHARGE_PERMISSIONS.view);
+  // One right per button (src/lib/auth/rights.ts). The screen's own view right
+  // is screen only (the API reads the charges on revenue.charge.view); the
+  // buttons are asked at the current depot.
+  const mayView = can(RIGHTS.unbilled.view);
+  const mayExport = canAt(RIGHTS.unbilled.export, branchId);
+  const mayCreditInvoice = canAt(RIGHTS.invoice.issue, branchId);
+  const mayCashInvoice = canAt(RIGHTS.cash.collect, branchId);
 
   const [form, setForm] = useState<UnbilledQuery>(blankUnbilledQuery);
   const [applied, setApplied] = useState<UnbilledQuery>(blankUnbilledQuery);
@@ -418,25 +425,27 @@ export default function UnbilledOrdersPage_() {
           <div className="gecko-page-subtitle gecko-mt-1">{branch?.displayName}</div>
         </div>
         <div className="gecko-toolbar">
-          <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={exportXlsx}
-            disabled={!branchId || exporting}
-            title="The orders grid as a workbook">
-            <Icon name="download" size={13} /> {exporting ? 'Preparing…' : 'Orders (Excel)'}
-          </button>
-          <button className="gecko-btn gecko-btn-outline gecko-btn-sm"
-            onClick={() => void printReport('pdf')} disabled={!branchId || reporting !== null}>
-            {reporting === 'pdf'
-              ? <span className="gecko-spinner gecko-spinner-sm" />
-              : <Icon name="print" size={13} />}
-            {reporting === 'pdf' ? 'Preparing…' : 'Print report'}
-          </button>
-          <button className="gecko-btn gecko-btn-outline gecko-btn-sm"
-            onClick={() => void printReport('xlsx')} disabled={!branchId || reporting !== null}>
-            {reporting === 'xlsx'
-              ? <span className="gecko-spinner gecko-spinner-sm" />
-              : <Icon name="download" size={13} />}
-            {reporting === 'xlsx' ? 'Preparing…' : 'Report (Excel)'}
-          </button>
+          {mayExport && (<>
+            <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={exportXlsx}
+              disabled={!branchId || exporting}
+              title="The orders grid as a workbook">
+              <Icon name="download" size={13} /> {exporting ? 'Preparing…' : 'Orders (Excel)'}
+            </button>
+            <button className="gecko-btn gecko-btn-outline gecko-btn-sm"
+              onClick={() => void printReport('pdf')} disabled={!branchId || reporting !== null}>
+              {reporting === 'pdf'
+                ? <span className="gecko-spinner gecko-spinner-sm" />
+                : <Icon name="print" size={13} />}
+              {reporting === 'pdf' ? 'Preparing…' : 'Print report'}
+            </button>
+            <button className="gecko-btn gecko-btn-outline gecko-btn-sm"
+              onClick={() => void printReport('xlsx')} disabled={!branchId || reporting !== null}>
+              {reporting === 'xlsx'
+                ? <span className="gecko-spinner gecko-spinner-sm" />
+                : <Icon name="download" size={13} />}
+              {reporting === 'xlsx' ? 'Preparing…' : 'Report (Excel)'}
+            </button>
+          </>)}
           <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={orders.reload}>
             <Icon name="refresh" size={13} /> Refresh
           </button>
@@ -828,20 +837,22 @@ export default function UnbilledOrdersPage_() {
               POST /invoices/send is credit only, and a receipt is final, so
               "Existing cash invoice" was removed rather than left disabled.
               This is the whole cash side now, and it works end to end. */}
-          <button
-            className="gecko-btn gecko-btn-primary gecko-btn-sm"
-            disabled={cashBill.lines.length === 0}
-            title={cashBill.lines.length === 0
-              ? 'Tick an order with open CASH charges.'
-              : cashBill.payers > 1
-                ? `One customer per receipt — ${cashBill.left} line(s) of another payer are left behind.`
-                : `${cashBill.lines.length} cash line(s) of ${cashBill.payer}`}
-            onClick={() => router.push(`/billing/cash-bills?${new URLSearchParams({
-              customerCode: cashBill.payer,
-              charges: cashBill.lines.map(l => l.chargeId).join(','),
-            }).toString()}`)}>
-            <Icon name="print" size={13} /> New cash invoice
-          </button>
+          {mayCashInvoice && (
+            <button
+              className="gecko-btn gecko-btn-primary gecko-btn-sm"
+              disabled={cashBill.lines.length === 0}
+              title={cashBill.lines.length === 0
+                ? 'Tick an order with open CASH charges.'
+                : cashBill.payers > 1
+                  ? `One customer per receipt — ${cashBill.left} line(s) of another payer are left behind.`
+                  : `${cashBill.lines.length} cash line(s) of ${cashBill.payer}`}
+              onClick={() => router.push(`/billing/cash-bills?${new URLSearchParams({
+                customerCode: cashBill.payer,
+                charges: cashBill.lines.map(l => l.chargeId).join(','),
+              }).toString()}`)}>
+              <Icon name="print" size={13} /> New cash invoice
+            </button>
+          )}
           {/* CREDIT, now real. `POST /api/revenue/invoices/send` has issued credit
               invoices since 2026-10-07; this page simply never called it and kept
               a disabled placeholder saying it was not built.
@@ -850,35 +861,39 @@ export default function UnbilledOrdersPage_() {
               refuses an invoiceNo outright — InvoiceEndpoints.cs:51, "… is
               issued and final." An invoice is raised once and never appended
               to, exactly as a receipt is. */}
-          <button className="gecko-btn gecko-btn-outline gecko-btn-sm"
-            disabled={creditLines.length === 0}
-            title={creditLines.length === 0
-              ? 'Tick an order with open CREDIT charges.'
-              : `${creditLines.length} credit line(s) on the shown orders`}
-            onClick={() => { setOvertaken(false); setInvoicing(true); }}>
-            <Icon name="send" size={13} /> New credit invoice
-          </button>
+          {mayCreditInvoice && (
+            <button className="gecko-btn gecko-btn-outline gecko-btn-sm"
+              disabled={creditLines.length === 0}
+              title={creditLines.length === 0
+                ? 'Tick an order with open CREDIT charges.'
+                : `${creditLines.length} credit line(s) on the shown orders`}
+              onClick={() => { setOvertaken(false); setInvoicing(true); }}>
+              <Icon name="send" size={13} /> New credit invoice
+            </button>
+          )}
         </div>
-        <div className="gecko-row gecko-gap-2 gecko-flex-wrap gecko-unbilled-statement">
-          <button className="gecko-btn gecko-btn-outline gecko-btn-sm"
-            disabled={!branchId || stating !== null || rows.length === 0}
-            title={picked.size > 0 ? `The ${picked.size} ticked order(s)` : 'Everything found'}
-            onClick={() => void printStatement('pdf')}>
-            {stating === 'pdf' ? <span className="gecko-spinner gecko-spinner-sm" /> : <Icon name="print" size={13} />}
-            {stating === 'pdf' ? 'Preparing…' : 'Print statement'}
-          </button>
-          <button className="gecko-btn gecko-btn-outline gecko-btn-sm"
-            disabled={!branchId || stating !== null || rows.length === 0}
-            title={picked.size > 0 ? `The ${picked.size} ticked order(s)` : 'Everything found'}
-            onClick={() => void printStatement('xlsx')}>
-            {stating === 'xlsx' ? <span className="gecko-spinner gecko-spinner-sm" /> : <Icon name="download" size={13} />}
-            {stating === 'xlsx' ? 'Preparing…' : 'Statement (Excel)'}
-          </button>
-          <span className="gecko-cell-meta">
-            {picked.size > 0 ? `${picked.size} ticked order(s). ` : 'Nothing ticked: everything found. '}
-            Print before invoicing. The statement is not saved.
-          </span>
-        </div>
+        {mayExport && (
+          <div className="gecko-row gecko-gap-2 gecko-flex-wrap gecko-unbilled-statement">
+            <button className="gecko-btn gecko-btn-outline gecko-btn-sm"
+              disabled={!branchId || stating !== null || rows.length === 0}
+              title={picked.size > 0 ? `The ${picked.size} ticked order(s)` : 'Everything found'}
+              onClick={() => void printStatement('pdf')}>
+              {stating === 'pdf' ? <span className="gecko-spinner gecko-spinner-sm" /> : <Icon name="print" size={13} />}
+              {stating === 'pdf' ? 'Preparing…' : 'Print statement'}
+            </button>
+            <button className="gecko-btn gecko-btn-outline gecko-btn-sm"
+              disabled={!branchId || stating !== null || rows.length === 0}
+              title={picked.size > 0 ? `The ${picked.size} ticked order(s)` : 'Everything found'}
+              onClick={() => void printStatement('xlsx')}>
+              {stating === 'xlsx' ? <span className="gecko-spinner gecko-spinner-sm" /> : <Icon name="download" size={13} />}
+              {stating === 'xlsx' ? 'Preparing…' : 'Statement (Excel)'}
+            </button>
+            <span className="gecko-cell-meta">
+              {picked.size > 0 ? `${picked.size} ticked order(s). ` : 'Nothing ticked: everything found. '}
+              Print before invoicing. The statement is not saved.
+            </span>
+          </div>
+        )}
       </div>
 
       {invoicing && (

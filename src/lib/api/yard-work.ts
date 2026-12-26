@@ -19,16 +19,22 @@
  *   /yard/kpis     per block and per period: occupancy, dwell, gate-ins, moves,
  *                 jobs done and how long they took, digs, rule overrides.
  *
- * WHO MAY DO WHAT. Reading all three needs `tos.gate.view`. Taking, finishing,
- * ordering and cancelling jobs, and starting, scanning and closing checks, need
- * `tos.yard.manage` AT THE DEPOT — so the screens ask
- * `canAt(YARD_MANAGE, branchId)` and simply do not show a button a driver's
- * account cannot use. Overriding a stacking rule still needs
+ * WHO MAY DO WHAT. Reading all three needs `tos.gate.view` from the API,
+ * and each screen also asks its own view right (YARD_WORK_RIGHTS, screen only).
+ * One right per button AT THE DEPOT (2026-12-26): ordering a job or a
+ * pre-staging `jobCreate`, taking / finishing one `jobWork`, cancelling
+ * `jobCancel`; starting and scanning a check `checkCreate`, closing it
+ * `checkClose` — so the screens ask `canAt(right, branchId)` and simply do not
+ * show a button a driver's account cannot use. Overriding a stacking rule still needs
  * `tos.gate.override` (Phase 3).
  */
 import { apiSend } from './client';
 import { useApi } from './use-api';
 import type { DepartureSource } from './yard-map';
+import { RIGHTS } from '@/lib/auth/rights';
+
+/** The yard-work screens' rights, one per button. */
+export const YARD_WORK_RIGHTS = RIGHTS.yard;
 
 // ── the work list ──────────────────────────────────────────────────────────
 

@@ -20,6 +20,7 @@
  */
 import { apiDownload, apiSend, saveBlob } from './client';
 import { openPdf } from './open-pdf';
+import { RIGHTS } from '../auth/rights';
 
 export const INVOICES_PATH = '/api/revenue/invoices';
 
@@ -220,8 +221,10 @@ export function issuedInEarlierMonth(issuedAt: string, now: Date = new Date()): 
   return month(new Date(issuedAt)) < month(now);
 }
 
+/** One right per button (src/lib/auth/rights.ts). `view` is screen only. */
 export const INVOICE_PERMISSIONS = {
-  issue: 'revenue.invoice.issue', view: 'revenue.charge.view', void: 'revenue.invoice.void',
+  issue: RIGHTS.invoice.issue, view: RIGHTS.invoice.view, void: RIGHTS.invoice.void,
+  print: RIGHTS.invoice.print, export: RIGHTS.invoice.export,
 } as const;
 
 /**

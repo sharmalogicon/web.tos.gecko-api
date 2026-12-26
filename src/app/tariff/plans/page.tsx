@@ -7,6 +7,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { useApiList } from '@/lib/api/use-api';
 import { useToast } from '@/components/ui/Toast';
 import { useSession } from '@/lib/auth/session';
+import { RIGHTS } from '@/lib/auth/rights';
 import { ApiError } from '@/lib/api/problem';
 import {
   customerOf, downloadBlankTariffTemplate, formatDate, STATUS_TONE, TYPE_TONE,
@@ -68,7 +69,11 @@ export default function TariffPlansPage() {
   const [downloading, setDownloading] = useState(false);
   const { toast } = useToast();
   const { can } = useSession();
-  const canImport = can('revenue.import.manage');
+  // One right per button (src/lib/auth/rights.ts); tariffs are tenant-wide.
+  /** Export / download the blank template. */
+  const canExport = can(RIGHTS.tariff.export);
+  /** New needs .create AND .save. */
+  const canNew = can(RIGHTS.tariff.create) && can(RIGHTS.tariff.save);
 
   // Type, status and search are filtered by the API; lifecycle is derived per
   // row (from dates and the next version), so it is filtered here.
@@ -129,10 +134,10 @@ export default function TariffPlansPage() {
         </div>
         <div className="gecko-toolbar">
           {/* Ghost, and first: it is a document utility rather than a view
-              control, and it must not compete with the primary action. The API
-              answers 403 without revenue.import.manage, so a gate user is never
-              shown a link that cannot work. */}
-          {canImport && (
+              control, and it must not compete with the primary action. Shown
+              only with revenue.tariff.export, so a gate user is never shown a
+              link that cannot work. */}
+          {canExport && (
             <button className="gecko-btn gecko-btn-ghost gecko-btn-sm" disabled={downloading} onClick={downloadTemplate}>
               <Icon name="download" size={16} /> {downloading ? 'Preparing…' : 'Download blank workbook'}
             </button>
@@ -150,7 +155,9 @@ export default function TariffPlansPage() {
             sortValue={sortBy}
             onSortChange={setSortBy}
           />
-          <Link href="/tariff/plans/new" className="gecko-btn gecko-btn-primary gecko-btn-sm"><Icon name="plus" size={16} /> New Tariff Schedule</Link>
+          {canNew && (
+            <Link href="/tariff/plans/new" className="gecko-btn gecko-btn-primary gecko-btn-sm"><Icon name="plus" size={16} /> New Tariff Schedule</Link>
+          )}
         </div>
       </div>
 

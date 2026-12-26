@@ -21,7 +21,7 @@ import { ErrorBanner } from '@/components/ui/ErrorBanner';
  *   not in use   faded; the slot exists but the depot has switched it off
  *
  * Clicking a box opens its container master. Moving one needs
- * `tos.yard.manage`, so `onMove` is simply not passed for a clerk without it
+ * `tos.yard.move`, so `onMove` is simply not passed for a clerk without it
  * and no Move appears — never a button that answers 403.
  */
 export function StackView({ blockId, highlightSlotId, tick, onMove, onOrder, onClose }: {

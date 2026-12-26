@@ -2,7 +2,7 @@
 import React from 'react';
 import type { ApiError } from '@/lib/api/problem';
 import { deleteException, formatDay, saveException, type GateHoursException } from '@/lib/api/gate-hours';
-import { EditableTable } from '@/app/masters/lookups/_components/EditableTable';
+import { EditableTable, type TableRights } from '@/app/masters/lookups/_components/EditableTable';
 
 interface Props {
   branchId: string;
@@ -10,7 +10,8 @@ interface Props {
   rows: GateHoursException[] | null;
   loading: boolean;
   error: ApiError | null;
-  canManage: boolean;
+  /** One right per button: mdm.gate_hours.* at this depot. */
+  rights: TableRights;
   guard: (write: () => Promise<unknown>) => Promise<void>;
 }
 
@@ -18,7 +19,7 @@ const time = (x: GateHoursException, t: string | null) =>
   x.isClosed ? <span className="gecko-cell-meta">—</span> : <span className="gecko-num-tabular">{t ?? '—'}</span>;
 
 /** Dates that override the week and the holidays: closed all day, or one window. */
-export function OneOffDates({ branchId, year, rows, loading, error, canManage, guard }: Props) {
+export function OneOffDates({ branchId, year, rows, loading, error, rights, guard }: Props) {
   const today = new Date();
   const firstDay = today.getFullYear() === year
     ? `${year}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
@@ -41,7 +42,7 @@ export function OneOffDates({ branchId, year, rows, loading, error, canManage, g
       error={error}
       rowKey={x => x.exceptionDate}
       blank={() => ({ branchId, exceptionDate: firstDay, isClosed: true, opensAt: null, closesAt: null, reason: '' })}
-      canManage={canManage}
+      rights={rights}
       noun="Date"
       searchText={x => `${x.exceptionDate} ${formatDay(x.exceptionDate)} ${x.reason}`}
       onSave={draft => guard(() => saveException({ ...draft, branchId }))}

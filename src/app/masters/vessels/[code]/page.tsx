@@ -9,6 +9,7 @@ import { ApiError } from '@/lib/api/problem';
 import { apiSend } from '@/lib/api/client';
 import { useApi } from '@/lib/api/use-api';
 import { useSession } from '@/lib/auth/session';
+import { READ_ONLY_NOTE, RIGHTS } from '@/lib/auth/rights';
 import { VESSELS_PATH, deleteCoded, vesselPath, type Vessel } from '@/lib/api/logistics';
 import { VesselForm, localErrors } from '../_components/VesselForm';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
@@ -20,7 +21,11 @@ export default function VesselDetailPage() {
   const router = useRouter();
   const { toast } = useToast();
   const { can } = useSession();
-  const canManage = can('mdm.logistics.manage');
+  // One right per button. The form is the edit view: it opens editable on
+  // .edit AND .save; with .edit alone it is read-only and says so.
+  const canEdit = can(RIGHTS.vessel.edit);
+  const canChange = canEdit && can(RIGHTS.vessel.save);
+  const canDelete = can(RIGHTS.vessel.delete);
   const { data, error: loadError, loading, reload } = useApi<Vessel>(vesselPath(vesselCode));
 
   const [draft, setDraft] = useState<Vessel | null>(null);
@@ -96,7 +101,7 @@ export default function VesselDetailPage() {
                 {data.imoNumber ? `IMO ${data.imoNumber}` : 'No IMO number'}{data.operatorName ? ` · operated by ${data.operatorName}` : ''}
               </div>
             </div>
-            {canManage && (
+            {canDelete && (
               <div className="gecko-toolbar">
                 <button className="gecko-btn gecko-btn-ghost gecko-btn-sm" style={{ color: 'var(--gecko-error-600)' }} onClick={() => setConfirmDelete(true)}>
                   <Icon name="trash" size={14} /> Delete
@@ -113,10 +118,11 @@ export default function VesselDetailPage() {
           />
 
           <div className="gecko-card" style={{ padding: 24 }}>
-            <VesselForm value={draft} onChange={setDraft} isNew={false} readOnly={!canManage} errors={errors} apiError={error} />
+            <VesselForm value={draft} onChange={setDraft} isNew={false} readOnly={!canChange} errors={errors} apiError={error} />
           </div>
 
-          {canManage && (
+          {canEdit && !canChange && <div className="gecko-cell-meta">{READ_ONLY_NOTE}</div>}
+          {canChange && (
             <div className="gecko-row" style={{ gap: 8, justifyContent: 'flex-end' }}>
               <button className="gecko-btn gecko-btn-outline" disabled={!dirty || saving} onClick={() => { setDraft({ ...data }); setError(null); setSubmitted(false); }}>Discard</button>
               <button className="gecko-btn gecko-btn-primary" onClick={save} disabled={!dirty || saving}>

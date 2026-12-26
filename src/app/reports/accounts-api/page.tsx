@@ -25,7 +25,7 @@ import {
 } from '@/lib/api/reports';
 import { ReportKpi, ReportParams, ReportTable, type Depot } from '../_components/ReportParams';
 import { VoidReceiptModal } from '@/app/billing/_components/VoidReceiptModal';
-import { WINDOW_PERMISSIONS } from '@/lib/api/window';
+import { RIGHTS } from '@/lib/auth/rights';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
 
 const TOP = 15;
@@ -53,7 +53,7 @@ export default function AccountsReportsPage() {
   }, 'receipts', !!branchId);
   const rows = list.rows ?? [];
   const error = report.error ?? list.error;
-  const mayVoid = !!branchId && canAt(WINDOW_PERMISSIONS.voidReceipt, branchId);
+  const mayVoid = !!branchId && canAt(RIGHTS.receipt.void, branchId);
 
   const exportSummary = () => {
     if (!r) return;

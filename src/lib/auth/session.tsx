@@ -39,6 +39,11 @@ interface SessionValue {
   user: Me | null;
   signIn: (email: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
+  /**
+   * Read the profile again, quietly (no loading state): after a 403 a role may
+   * have changed. Called by the provider itself on FORBIDDEN_EVENT.
+   */
+  refresh: () => Promise<void>;
   /** Held tenant-wide (`prm`) OR at any branch (`bpm`) — the door check a screen uses. */
   can: (permission: string) => boolean;
   /** Held for THIS depot's rows. A gate clerk works at one branch (gecko_tos PLAN Q11). */
@@ -173,6 +178,29 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     };
   }, [load]);
 
+  const refreshProfile = useCallback(async () => {
+    try {
+      const token = await client.refresh();
+      if (!token) return;
+      setUser(await client.me());
+    } catch {
+      // Not reachable this moment: keep the profile in hand; the next call tells.
+    }
+  }, []);
+
+  // A refused button reads the rights again — once per refusal, and never more
+  // than once in 10 s, so a screen of refused calls is not a storm of reads.
+  useEffect(() => {
+    let last = 0;
+    const onForbidden = () => {
+      if (Date.now() - last < 10_000) return;
+      last = Date.now();
+      void refreshProfile();
+    };
+    window.addEventListener(client.FORBIDDEN_EVENT, onForbidden);
+    return () => window.removeEventListener(client.FORBIDDEN_EVENT, onForbidden);
+  }, [refreshProfile]);
+
   const signIn = useCallback(async (email: string, password: string) => {
     clearApiCache();
     clearPartyNames();
@@ -197,6 +225,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     user,
     signIn,
     signOut,
+    refresh: refreshProfile,
     can: (permission: string) =>
       (user?.permissions.includes(permission) ?? false) || branchesOf(user, permission).length > 0,
     canAt: (permission: string, branchId: string | null | undefined) =>
@@ -205,7 +234,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     branchesFor: (permission: string) =>
       user?.permissions.includes(permission) ? (user?.branches ?? []) : branchesOf(user, permission),
     canAnyOf: (prefix: string) => allCodes(user).some(code => code.startsWith(prefix)),
-  }), [status, tokenReady, user, signIn, signOut]);
+  }), [status, tokenReady, user, signIn, signOut, refreshProfile]);
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }

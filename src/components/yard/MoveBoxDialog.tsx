@@ -21,7 +21,7 @@ import { DateField } from '@/components/ui/DateField';
  * Not a gate-out and a gate-in: the stay keeps its one row, and the move goes
  * on the box's journal as SHIFT (from → to, the reason in its remarks), which
  * is what the container master then shows. `POST /api/tos/yard/moves`, which
- * needs `tos.yard.manage` at the depot — a clerk without it is never shown
+ * needs `tos.yard.move` at the depot — a clerk without it is never shown
  * this dialog.
  *
  * TWO WAYS TO SAY WHERE, because a depot has both:

@@ -9,8 +9,9 @@ import { apiGet, apiSend, newIdempotencyKey } from '@/lib/api/client';
 import { ApiError, problemOf } from '@/lib/api/problem';
 import { useApi, useApiList } from '@/lib/api/use-api';
 import { useSession } from '@/lib/auth/session';
+import { RIGHTS } from '@/lib/auth/rights';
 import {
-  CHANNEL_LABEL, PAYMENT_CHANNELS, WINDOW_PERMISSIONS, formatBaht, isPayable, partyName, toSatang, windowQuotePath,
+  CHANNEL_LABEL, PAYMENT_CHANNELS, formatBaht, isPayable, partyName, toSatang, windowQuotePath,
   type CreateReceiptRequest, type PartyLookup, type PaymentChannel, type QuoteLine, type Receipt, type Shift,
   type QuoteTerms, type WaiveRequest, type WindowBooking, type WindowBox,
 } from '@/lib/api/window';
@@ -68,7 +69,7 @@ export default function CashWindowPage() {
 
   // ── depot ──
   const { data: branchRows } = useApiList<Branch>(status === 'authenticated' ? '/api/branches?pageSize=100' : null);
-  const myBranches = useMemo(() => branchesFor(WINDOW_PERMISSIONS.collect), [branchesFor]);
+  const myBranches = useMemo(() => branchesFor(RIGHTS.cash.collect), [branchesFor]);
   const [branchId, setBranchId] = useState<string | null>(null);
   const activeBranch = branchId ?? myBranches[0] ?? null;
   const branchLabel = useCallback((id: string | null) => {
@@ -295,9 +296,16 @@ export default function CashWindowPage() {
     return null;
   })();
 
-  const mayCollect = canAt(WINDOW_PERMISSIONS.collect, booking?.branchId ?? activeBranch);
-  const mayWaive = canAt(WINDOW_PERMISSIONS.waive, booking?.branchId ?? activeBranch);
-  const mayVoid = canAt(WINDOW_PERMISSIONS.voidReceipt, receipt?.branchId ?? booking?.branchId ?? activeBranch);
+  // One right per button (src/lib/auth/rights.ts), asked at the depot of the work.
+  const mayCollect = canAt(RIGHTS.cash.collect, booking?.branchId ?? activeBranch);
+  const mayWaive = canAt(RIGHTS.charge.waive, booking?.branchId ?? activeBranch);
+  const mayDrawer = canAt(RIGHTS.cash.drawer, activeBranch);
+  const receiptAt = receipt?.branchId ?? booking?.branchId ?? activeBranch;
+  const mayVoid = canAt(RIGHTS.receipt.void, receiptAt);
+  /** Split / change payer: its own right since 2026-12-26 (was the void right). */
+  const maySplit = canAt(RIGHTS.receipt.split, receiptAt);
+  /** Receipt, coupon and cash-invoice print. */
+  const mayPrint = canAt(RIGHTS.receipt.print, receiptAt);
   const wrongDepot = !!booking && !!activeBranch && booking.branchId !== activeBranch;
 
   async function takePayment(e?: React.FormEvent) {
@@ -393,14 +401,15 @@ export default function CashWindowPage() {
       {status === 'authenticated' && !activeBranch && (
         <div className="gecko-alert gecko-alert-warning no-print">
           <Icon name="alertCircle" size={18} />
-          <div>You do not hold <code>{WINDOW_PERMISSIONS.collect}</code> at any depot, so there is no window to work at.</div>
+          <div>You do not hold <code>{RIGHTS.cash.collect}</code> at any depot, so there is no window to work at.</div>
         </div>
       )}
 
-      <DrawerBar branchId={activeBranch} shift={shift} loading={shiftLoading || status === 'loading'} onChanged={s => { setShift(s); if (!s) loadShift(); }} />
+      <DrawerBar branchId={activeBranch} shift={shift} loading={shiftLoading || status === 'loading'} mayManage={mayDrawer}
+        onChanged={s => { setShift(s); if (!s) loadShift(); }} />
       {shift && (
         <ShiftReceipts shift={shift} onReprint={r => { setReceipt(r); window.scrollTo({ top: 0 }); }}
-          mayVoid={mayVoid}
+          mayVoid={mayVoid} mayPrint={mayPrint}
           onVoided={v => {
             toast.toast({ variant: 'warning', title: `${v.receiptNo} deleted`, message: RECEIPT_DELETED_REMINDER });
             if (receipt?.receiptId === v.receiptId) setReceipt(v);
@@ -444,7 +453,7 @@ export default function CashWindowPage() {
               // split to send one part by e-mail, and three tabs nobody asked
               // for is its own kind of wrong. A toast carrying an action lives
               // four times as long, so there is time to take it.
-                action: {
+                action: !mayPrint ? undefined : {
                   label: `Print all ${made.length}`,
                   onClick: () => { void printAllParts(made); },
                 },
@@ -456,11 +465,10 @@ export default function CashWindowPage() {
 
       {receipt ? (
         <ReceiptView receipt={receipt} depot={depotName} onPrint={printReceipt} onNext={nextDriver}
-          mayCollect={mayCollect}
+          mayPrint={mayPrint}
           onVoid={mayVoid && receipt.status === 'ISSUED' ? () => setVoidingReceipt(receipt) : undefined}
-          // Splitting voids the original and issues its parts, so it is the
-          // same right as voiding — and only where the API will take it.
-          onSplit={mayVoid && canChangePayer(receipt) ? () => setSplittingReceipt(receipt) : undefined} />
+          // Split / change payer is revenue.receipt.split, and only where the API will take it.
+          onSplit={maySplit && canChangePayer(receipt) ? () => setSplittingReceipt(receipt) : undefined} />
       ) : (
         <>
           {/* ── the number ─────────────────────────────────────────── */}
@@ -760,12 +768,14 @@ export default function CashWindowPage() {
                         <span style={{ fontSize: 22, fontWeight: 700, color: 'var(--gecko-warning-700, #b45309)' }}>{formatBaht(change)}</span>
                       </div>
                     )}
-                    <button type="submit" className="gecko-btn gecko-btn-primary" style={{ width: '100%', marginTop: 14, fontSize: 18, padding: '12px 0' }}
-                      disabled={!!payProblem || paying || !shift || !mayCollect || wrongDepot || quoting}>
-                      <Icon name="check" size={18} /> {paying ? 'Issuing receipt…' : `Take ${formatBaht(payable)}`}
-                    </button>
+                    {mayCollect && (
+                      <button type="submit" className="gecko-btn gecko-btn-primary" style={{ width: '100%', marginTop: 14, fontSize: 18, padding: '12px 0' }}
+                        disabled={!!payProblem || paying || !shift || wrongDepot || quoting}>
+                        <Icon name="check" size={18} /> {paying ? 'Issuing receipt…' : `Take ${formatBaht(payable)}`}
+                      </button>
+                    )}
                     <div className="gecko-text-muted" style={{ fontSize: 12, marginTop: 6, minHeight: 16 }}>
-                      {!shift ? 'Open the drawer first.' : !mayCollect ? `You need ${WINDOW_PERMISSIONS.collect} at this depot.` : payProblem ?? ''}
+                      {!shift ? 'Open the drawer first.' : !mayCollect ? `You need ${RIGHTS.cash.collect} at this depot.` : payProblem ?? ''}
                     </div>
                   </div>
                 </div>

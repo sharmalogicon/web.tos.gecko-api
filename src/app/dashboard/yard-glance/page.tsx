@@ -11,10 +11,12 @@ import { ApiError } from '@/lib/api/problem';
 import { formatContainerNo } from '@/lib/api/tos';
 import { isWellFormedContainerNo, normaliseContainerNo } from '@/lib/api/container-story';
 import {
-  YARD_MANAGE, locateContainer, useYardMap, useYardSettings,
+  YARD_MOVE, locateContainer, useYardMap, useYardSettings,
   type YardLocation, type YardMapBlock, type YardMapTally,
 } from '@/lib/api/yard-map';
 import { StackView } from '@/components/yard/StackView';
+import { RIGHTS } from '@/lib/auth/rights';
+import { ScreenAccessBlock, useScreenAccess } from '@/components/yard/ScreenAccess';
 import { MoveBoxDialog } from '@/components/yard/MoveBoxDialog';
 import { OrderJobDialog } from '@/components/yard/OrderJobDialog';
 import {
@@ -50,8 +52,9 @@ import { ErrorBanner } from '@/components/ui/ErrorBanner';
  *
  * PHASE 2 added the three things a clerk does with a map once they have one:
  * open a block and see it stack by stack, FIND a box (`/yard/locate`), and
- * MOVE one (`/yard/moves`, which needs `tos.yard.manage` $d a clerk without it
- * is shown no Move at all). The yard, the open block and a search all travel in
+ * MOVE one (`/yard/moves`, which needs `tos.yard.move` $d a clerk without it
+ * is shown no Move at all). Ordering a relocate or a pull from the stack view
+ * needs `tos.yard.job.create`; the screen itself `tos.yard.map.view` (screen only). The yard, the open block and a search all travel in
  * the URL, so "show me where TTNU3535354 is" is a link somebody can send.
  */
 
@@ -183,7 +186,8 @@ function YardGlance() {
   const yardId = (picked && yards.some(y => y.yardId === picked) ? picked : null)
     ?? headerYard?.yardId ?? yards[0]?.yardId ?? null;
 
-  const map = useYardMap(mapEnabled ? yardId : null);
+  const access = useScreenAccess(RIGHTS.yard.mapView, branchId);
+  const map = useYardMap(mapEnabled && access === 'yes' ? yardId : null);
   const [lens, setLens] = useState<Lens>('occupancy');
   const [hovered, setHovered] = useState<string | null>(null);
 
@@ -198,7 +202,8 @@ function YardGlance() {
   const [ordering, setOrdering] = useState<{ containerNo: string; kind: 'RELOCATE' | 'PULL' } | null>(null);
   /** Bumped to re-read the open block: the 30-second tick, and after a move. */
   const [tick, setTick] = useState(0);
-  const canMove = canAt(YARD_MANAGE, branchId);
+  const canMove = canAt(YARD_MOVE, branchId);
+  const canOrder = canAt(RIGHTS.yard.jobCreate, branchId);
 
   // The yard, the open block and a search live in the URL, so this screen is
   // linkable — the container master's "Show on map" is exactly such a link.
@@ -321,6 +326,7 @@ function YardGlance() {
     return <div className="gecko-empty-card gecko-yard-loading">Checking what this depot records…</div>;
   }
   if (!mapEnabled) return <YardMapOff where={branch?.displayName} denied={denied} />;
+  if (access !== 'yes') return <ScreenAccessBlock state={access} screen="Yard at a Glance" />;
 
   if (yards.length === 0) {
     return <EmptyState icon="layers" title="This depot has no yards yet"
@@ -659,7 +665,7 @@ function YardGlance() {
           tick={tick}
           onClose={() => openBlock(null)}
           onMove={canMove ? box => void askToMove(box.containerNo) : undefined}
-          onOrder={canMove ? (containerNo, kind) => setOrdering({ containerNo, kind }) : undefined}
+          onOrder={canOrder ? (containerNo, kind) => setOrdering({ containerNo, kind }) : undefined}
         />
       )}
 

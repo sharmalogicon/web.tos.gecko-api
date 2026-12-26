@@ -10,6 +10,7 @@
  */
 
 import { apiSend } from './client';
+import { RIGHTS } from '../auth/rights';
 
 export type ChargeStatus = 'QUOTED' | 'PAID' | 'EARNED' | 'UNBILLED' | 'INVOICED' | 'WAIVED' | 'CANCELLED';
 export type ChargeSource = 'WINDOW' | 'GATE' | 'STORAGE' | 'MANUAL';
@@ -109,7 +110,10 @@ export interface Unbilled {
   payers: UnbilledPayer[];
 }
 
-export const CHARGE_PERMISSIONS = { view: 'revenue.charge.view' } as const;
+/** One right per button (src/lib/auth/rights.ts). `unbilledView` is screen only. */
+export const CHARGE_PERMISSIONS = {
+  view: RIGHTS.charge.view, unbilledView: RIGHTS.unbilled.view, unbilledExport: RIGHTS.unbilled.export,
+} as const;
 
 export const CHARGES_PATH = '/api/revenue/charges';
 

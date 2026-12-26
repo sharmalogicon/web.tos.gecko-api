@@ -2,7 +2,7 @@
 import React from 'react';
 import type { ApiError } from '@/lib/api/problem';
 import { WEEKDAYS, deleteWindow, formatMinutes, saveWindow, weekdayName, type GateHoursWindow } from '@/lib/api/gate-hours';
-import { EditableTable } from '@/app/masters/lookups/_components/EditableTable';
+import { EditableTable, type TableRights } from '@/app/masters/lookups/_components/EditableTable';
 
 const toMinutes = (t: string | null | undefined) => {
   if (!t || !/^\d{2}:\d{2}$/.test(t)) return null;
@@ -25,13 +25,14 @@ interface Props {
   rows: GateHoursWindow[] | null;
   loading: boolean;
   error: ApiError | null;
-  canManage: boolean;
+  /** One right per button: mdm.gate_hours.* at this depot. */
+  rights: TableRights;
   /** Runs a write, reloading after it — also after a 409, so the stale row is replaced. */
   guard: (write: () => Promise<unknown>) => Promise<void>;
 }
 
 /** The week at a glance, then one row per window (each its own API row and rowVersion). */
-export function WeeklyWindows({ branchId, rows, loading, error, canManage, guard }: Props) {
+export function WeeklyWindows({ branchId, rows, loading, error, rights, guard }: Props) {
   return (
     <div className="gecko-stack" style={{ gap: 16 }}>
       <div className="gecko-card" style={{ padding: 0, overflow: 'hidden' }}>
@@ -90,7 +91,7 @@ export function WeeklyWindows({ branchId, rows, loading, error, canManage, guard
         error={error}
         rowKey={label}
         blank={() => ({ branchId, isoWeekday: 1, opensAt: '', closesAt: '' })}
-        canManage={canManage}
+        rights={rights}
         noun="Window"
         searchText={w => `${weekdayName(w.isoWeekday)} ${w.opensAt} ${w.closesAt}`}
         onSave={draft => guard(() => saveWindow({ ...draft, branchId }))}

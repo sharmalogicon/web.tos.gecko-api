@@ -8,6 +8,11 @@ import { TableSkeleton } from '@/components/ui/TableSkeleton';
 import { useApiList } from '@/lib/api/use-api';
 import { formatDate } from '@/lib/format';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { AccessPending } from '@/components/ui/AccessPending';
+import { useSession } from '@/lib/auth/session';
+import { useFacility } from '@/lib/api/facility';
+import { RIGHTS } from '@/lib/auth/rights';
 
 /**
  * LIVE against gecko_tos (booking.booking + vw_booking_progress), batch B.
@@ -162,6 +167,21 @@ export default function BookingRegisterPage() {
   const startRow = totalCount === 0 ? 0 : (page - 1) * pageSize + 1;
   const endRow = Math.min(page * pageSize, totalCount);
 
+  // One right per button: New needs .create AND .save at this depot.
+  const { can, canAt, permissionsReady } = useSession();
+  const { branch } = useFacility();
+  const mayView = can(RIGHTS.booking.view);
+  const mayNew = canAt(RIGHTS.booking.create, branch?.branchId) && canAt(RIGHTS.booking.save, branch?.branchId);
+
+  if (!mayView && !permissionsReady) return <AccessPending />;
+  if (!mayView) {
+    return (
+      <div className="gecko-card">
+        <EmptyState icon="lock" title="Not your screen"
+          description={`Reading bookings needs ${RIGHTS.booking.view}. Ask a supervisor.`} />
+      </div>
+    );
+  }
 
   return (
     <div className="gecko-stack">
@@ -178,9 +198,11 @@ export default function BookingRegisterPage() {
         </div>
         <div className="gecko-page-header-actions gecko-row">
           <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={reload}><Icon name="refreshCcw" size={14} /> Refresh</button>
-          <Link href="/bookings/new" className="gecko-btn gecko-btn-primary gecko-btn-sm gecko-inline-row" style={{ textDecoration: 'none' }}>
-            <Icon name="plus" size={14} /> New Booking
-          </Link>
+          {mayNew && (
+            <Link href="/bookings/new" className="gecko-btn gecko-btn-primary gecko-btn-sm gecko-inline-row" style={{ textDecoration: 'none' }}>
+              <Icon name="plus" size={14} /> New Booking
+            </Link>
+          )}
         </div>
       </div>
 

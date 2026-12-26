@@ -47,7 +47,7 @@ export function usePrintReceipt() {
   }, []);
 }
 
-export function ReceiptView({ receipt, depot, onPrint, onNext, onVoid, onSplit, mayCollect }: {
+export function ReceiptView({ receipt, depot, onPrint, onNext, onVoid, onSplit, mayPrint }: {
   receipt: Receipt; depot: string; onPrint: () => void; onNext: () => void;
   /** Present when the user may void it (revenue.receipt.void at the depot). */
   onVoid?: () => void;
@@ -57,8 +57,8 @@ export function ReceiptView({ receipt, depot, onPrint, onNext, onVoid, onSplit, 
    * are the haulier's, which is exactly when it is wanted.
    */
   onSplit?: () => void;
-  /** revenue.cash.collect at this depot — the coupon endpoint insists on it. */
-  mayCollect?: boolean;
+  /** revenue.receipt.print at this depot: receipt, coupon and cash-invoice print. */
+  mayPrint?: boolean;
 }) {
   const [downloading, setDownloading] = useState(false);
   const [coupon, setCoupon] = useState(false);
@@ -169,21 +169,25 @@ export function ReceiptView({ receipt, depot, onPrint, onNext, onVoid, onSplit, 
         )}
 
         <div className="gecko-row" style={{ gap: 10, marginTop: 18 }}>
-          <button className="gecko-btn gecko-btn-primary" onClick={onPrint} autoFocus>
-            <Icon name="printer" size={16} /> Print receipt
-          </button>
-          <button className="gecko-btn gecko-btn-outline" onClick={() => void downloadPdf()} disabled={downloading}>
-            <Icon name="download" size={16} /> {downloading ? 'Preparing PDF…' : 'Download PDF'}
-          </button>
-          {/* Only where the user may take money: the endpoint answers 403
-              otherwise, so the button is not offered rather than refused. */}
-          {mayCollect && (
+          {/* One right per button: every print here is revenue.receipt.print,
+              not offered rather than refused. */}
+          {mayPrint && (
+            <button className="gecko-btn gecko-btn-primary" onClick={onPrint} autoFocus>
+              <Icon name="printer" size={16} /> Print receipt
+            </button>
+          )}
+          {mayPrint && (
+            <button className="gecko-btn gecko-btn-outline" onClick={() => void downloadPdf()} disabled={downloading}>
+              <Icon name="download" size={16} /> {downloading ? 'Preparing PDF…' : 'Download PDF'}
+            </button>
+          )}
+          {mayPrint && (
             <button className="gecko-btn gecko-btn-outline" onClick={() => void printCashInvoice()} disabled={cashInvoice}>
               {cashInvoice ? <span className="gecko-spinner gecko-spinner-sm" /> : <Icon name="print" size={16} />}
               {cashInvoice ? 'Preparing…' : 'Cash invoice'}
             </button>
           )}
-          {mayCollect && (
+          {mayPrint && (
             <button className="gecko-btn gecko-btn-outline" onClick={() => void printCoupon()} disabled={coupon}>
               {coupon ? <span className="gecko-spinner gecko-spinner-sm" /> : <Icon name="print" size={16} />}
               {coupon ? 'Preparing…' : 'Coupon (cash bill)'}

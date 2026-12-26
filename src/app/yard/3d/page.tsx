@@ -11,6 +11,8 @@ import { formatContainerNo } from '@/lib/api/tos';
 import { isWellFormedContainerNo, normaliseContainerNo } from '@/lib/api/container-story';
 import { locateContainer, useWholeYard, useYardSettings, type YardLocation } from '@/lib/api/yard-map';
 import { YardMapOff } from '@/components/yard/YardMapOff';
+import { RIGHTS } from '@/lib/auth/rights';
+import { ScreenAccessBlock, useScreenAccess } from '@/components/yard/ScreenAccess';
 import type { HoveredBox, Lens } from './_components/YardScene';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
 
@@ -79,7 +81,9 @@ function Yard3d() {
   const [found, setFound] = useState<YardLocation | null>(null);
   const [findNote, setFindNote] = useState<string | null>(null);
 
-  const stacks = useWholeYard(mapEnabled ? yardId : null);
+  /** The screen's own view right (screen only), at this depot. */
+  const access = useScreenAccess(RIGHTS.yard.mapView, branchId);
+  const stacks = useWholeYard(mapEnabled && access === 'yes' ? yardId : null);
   const data = stacks.data?.yardId === yardId ? stacks.data : null;
 
   useEffect(() => {
@@ -145,6 +149,7 @@ function Yard3d() {
     return <div className="gecko-empty-card gecko-yard-loading">Checking what this depot records…</div>;
   }
   if (!mapEnabled) return <YardMapOff where={branch?.displayName} denied={denied} />;
+  if (access !== 'yes') return <ScreenAccessBlock state={access} screen="Yard 3D" />;
 
   if (!webgl || sceneFailed) {
     return (

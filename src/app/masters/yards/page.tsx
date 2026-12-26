@@ -1,24 +1,25 @@
 "use client";
 import React, { useState } from 'react';
 import { useApi, useApiList, type Paged } from '@/lib/api/use-api';
-import { useSession } from '@/lib/auth/session';
+import { RIGHTS } from '@/lib/auth/rights';
 import { YARD_DIRECTIONS, YARD_FULL_EMPTY, YARD_TYPES, updateYard, yardsPath, type Yard } from '@/lib/api/yards';
-import { EditableTable } from '../lookups/_components/EditableTable';
+import { EditableTable, useTableRightsAt } from '../lookups/_components/EditableTable';
 import { YardLayout } from './_components/YardLayout';
 
 interface Branch { branchId: string; branchCode: string; displayName: string }
 
 /**
  * LIVE against gecko_master org.yard — a depot's yards: rename, retype,
- * resize. Editing needs mdm.org.manage at THAT depot. There is no add or
+ * resize. Editing needs mdm.yard.edit (+ .save) at THAT depot. There is no add or
  * delete (the gate and the visits point at a yard). Blocks and rows are edited
  * below (Tier 3); KORAKIT locates boxes at yard level and needs none.
  */
 export default function YardsPage() {
-  const { canAt } = useSession();
   const { data: branches, error: branchError } = useApiList<Branch>('/api/branches?pageSize=100');
   const [picked, setPicked] = useState('');
   const branchId = picked || branches?.[0]?.branchId || '';
+  // Depot data: each button's mdm.yard.* right must be held at THIS depot.
+  const rights = useTableRightsAt(RIGHTS.yardLayout, branchId);
   const { data, error, loading, reload } = useApi<Paged<Yard>>(branchId ? yardsPath(branchId) : null);
 
   return (
@@ -47,7 +48,7 @@ export default function YardsPage() {
         loading={loading}
         error={branchError ?? error}
         rowKey={y => y.yardCode}
-        canManage={canAt('mdm.org.manage', branchId)}
+        rights={rights}
         noun="Yard"
         searchText={y => `${y.yardCode} ${y.nameEn} ${y.nameLocal ?? ''}`}
         onSave={async draft => { await updateYard(draft); reload(); }}
@@ -59,7 +60,7 @@ export default function YardsPage() {
       />
 
       {branchId && data && (
-        <YardLayout key={branchId} yards={data.items} canManage={canAt('mdm.org.manage', branchId)} />
+        <YardLayout key={branchId} yards={data.items} rights={rights} />
       )}
     </div>
   );

@@ -1,9 +1,9 @@
 "use client";
 import React, { useState } from 'react';
-import { useSession } from '@/lib/auth/session';
+import { RIGHTS } from '@/lib/auth/rights';
 import { useServerList } from '@/lib/api/use-server-list';
 import { LOCATIONS_PATH, LOCATION_TYPES, deleteCoded, saveCoded, type Location } from '@/lib/api/logistics';
-import { EditableTable } from '../lookups/_components/EditableTable';
+import { EditableTable, useTableRights } from '../lookups/_components/EditableTable';
 
 /**
  * LIVE against gecko_master logistics.location — a customer's factory or
@@ -15,7 +15,7 @@ import { EditableTable } from '../lookups/_components/EditableTable';
  * depot's yards are under Master Data → Yards) and is gone.
  */
 export default function LocationsPage() {
-  const { can } = useSession();
+  const rights = useTableRights(RIGHTS.location);
   const [type, setType] = useState('');
   const [includeInactive, setIncludeInactive] = useState(false);
   const list = useServerList<Location>(LOCATIONS_PATH, { locationType: type || undefined, includeInactive }, 'locations');
@@ -54,7 +54,7 @@ export default function LocationsPage() {
           locationCode: '', locationNameEn: '', locationNameLocal: null, locationType: 'FACTORY', areaCode: null, partyCode: null,
           address1: null, address2: null, city: null, state: null, postcode: null, countryCode: 'TH', latitude: null, longitude: null, isActive: true,
         })}
-        canManage={can('mdm.logistics.manage')}
+        rights={rights}
         noun="Location"
         searchText={l => `${l.locationCode} ${l.locationNameEn} ${l.city ?? ''}`}
         search={list.search}

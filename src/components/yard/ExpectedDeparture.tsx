@@ -32,7 +32,7 @@ export function ExpectedDepartureLine({ branchId, containerNo, at, source, note,
   at: string | null;
   source: DepartureSource | string | null | undefined;
   note: string | null;
-  /** `tos.yard.manage` at this depot. */
+  /** `tos.yard.move` at this depot. */
   canEdit: boolean;
   onChanged: () => void;
 }) {

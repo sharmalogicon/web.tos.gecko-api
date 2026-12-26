@@ -9,8 +9,10 @@ import { statusLabel } from '@/lib/format';
 import { useServerList } from '@/lib/api/use-server-list';
 import { saveBlob } from '@/lib/api/client';
 import { useSession } from '@/lib/auth/session';
+import { RIGHTS } from '@/lib/auth/rights';
+import { useFacility } from '@/lib/api/facility';
 import {
-  TOS_PERMISSIONS, formatContainerNo, formatDateTime,
+  formatContainerNo, formatDateTime,
   type GateDirection, type GateTransactionSummary,
 } from '@/lib/api/tos';
 import { GATE_API, dayRange, eirPath } from '@/lib/api/gate-eir';
@@ -28,8 +30,13 @@ const COPY: Record<GateDirection, { title: string; other: string; otherLabel: st
 };
 
 export function EirRegister({ direction }: { direction: GateDirection }) {
-  const { can } = useSession();
+  const { canAt } = useSession();
+  const { branch } = useFacility();
+  const branchId = branch?.branchId ?? '';
   const copy = COPY[direction];
+  /** One right per button (owner 2026-12-26). Export is screen only. */
+  const mayExport = canAt(RIGHTS.gate.export, branchId);
+  const mayNew = canAt(direction === 'IN' ? RIGHTS.gate.create : RIGHTS.gate.outCreate, branchId);
   const [fromDay, setFromDay] = useState('');
   const [toDay, setToDay] = useState('');
   const [containerNo, setContainerNo] = useState('');
@@ -71,13 +78,15 @@ export function EirRegister({ direction }: { direction: GateDirection }) {
         </div>
         <div className="gecko-toolbar">
           <Link href={copy.other} className="gecko-btn gecko-btn-outline gecko-btn-sm">{copy.otherLabel}</Link>
-          <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={exportCsv} disabled={rows.length === 0}>
-            <Icon name="download" size={14} /> Export page
-          </button>
+          {mayExport && (
+            <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={exportCsv} disabled={rows.length === 0}>
+              <Icon name="download" size={14} /> Export page
+            </button>
+          )}
           <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={list.reload}>
             <Icon name="refresh" size={14} /> Refresh
           </button>
-          {can(TOS_PERMISSIONS.gateCreate) && (
+          {mayNew && (
             <Link href="/gate/desk" className="gecko-btn gecko-btn-primary gecko-btn-sm">
               <Icon name="plus" size={14} /> {copy.newLabel}
             </Link>

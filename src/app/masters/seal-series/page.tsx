@@ -1,10 +1,10 @@
 "use client";
 import React, { useState } from 'react';
 import { useApi, useApiList, type Paged } from '@/lib/api/use-api';
-import { useSession } from '@/lib/auth/session';
+import { RIGHTS } from '@/lib/auth/rights';
 import { shippingLinesQueryPath, type ShippingLine } from '@/lib/api/shipping-lines';
 import { SEAL_RANGES_PATH, deleteById, saveById, type SealRange } from '@/lib/api/logistics';
-import { EditableTable } from '../lookups/_components/EditableTable';
+import { EditableTable, useTableRightsAt } from '../lookups/_components/EditableTable';
 
 interface Branch { branchId: string; branchCode: string; displayName: string }
 
@@ -12,14 +12,15 @@ interface Branch { branchId: string; branchCode: string; displayName: string }
  * LIVE against gecko_master party.seal_range — the blocks of seal numbers a
  * shipping line hands a depot. Two live ranges with the same prefix never
  * overlap (a seal number is one seal, at any depot); a range seals were issued
- * from can only be made inactive. Editing needs mdm.party.manage at the depot.
+ * from can only be made inactive. Each button needs its own mdm.seal.* right at the depot.
  * KORAKIT starts with none.
  */
 export default function SealSeriesPage() {
-  const { canAt } = useSession();
   const { data: branches, error: branchError } = useApiList<Branch>('/api/branches?pageSize=100');
   const [picked, setPicked] = useState('');
   const branchId = picked || branches?.[0]?.branchId || '';
+  // Depot data: each button's right must be held at THIS depot.
+  const rights = useTableRightsAt(RIGHTS.seal, branchId);
   const [includeInactive, setIncludeInactive] = useState(false);
   const { data, error, loading, reload } = useApi<SealRange[]>(
     branchId ? `${SEAL_RANGES_PATH}?branchId=${branchId}&includeInactive=${includeInactive}` : null);
@@ -56,7 +57,7 @@ export default function SealSeriesPage() {
           branchId, partyCode: '', sealPrefix: '', seriesStart: 0, seriesEnd: 0, numberLength: null,
           lastIssuedNumber: null, receivedOn: new Date().toISOString().slice(0, 10), isActive: true,
         })}
-        canManage={canAt('mdm.party.manage', branchId)}
+        rights={rights}
         noun="Seal range"
         searchText={r => `${r.partyCode} ${r.sealPrefix}${r.seriesStart} ${r.sealPrefix}${r.seriesEnd}`}
         onSave={async draft => { await saveById(SEAL_RANGES_PATH, draft.sealRangeId, { ...draft, branchId }); reload(); }}

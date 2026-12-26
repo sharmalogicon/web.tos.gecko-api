@@ -7,6 +7,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { usePagination, TablePagination } from '@/components/ui/TablePagination';
 import { useApiList } from '@/lib/api/use-api';
 import { useSession } from '@/lib/auth/session';
+import { RIGHTS } from '@/lib/auth/rights';
 import { useCommercialVocabulary, type ChargeCode } from '@/lib/api/charge-codes';
 import { isPathAvailable } from '@/lib/edition';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
@@ -61,8 +62,9 @@ const SORT_OPTIONS: SortOption[] = [
 export default function ChargeCodesPage() {
   const [filters, setFilters] = useState<Record<string, string>>({ query: '', moduleCode: '', status: 'active' });
   const [sortBy, setSortBy] = useState('module');
-  const { user } = useSession();
-  const canManage = user?.permissions.includes('mdm.commercial.manage') ?? false;
+  const { can } = useSession();
+  // New = .create AND .save (one right per button).
+  const canCreate = can(RIGHTS.chargeCode.create) && can(RIGHTS.chargeCode.save);
   const { data: vocabulary } = useCommercialVocabulary();
   const fields = useMemo(() => filterFields(vocabulary?.modules ?? []), [vocabulary]);
 
@@ -126,7 +128,7 @@ export default function ChargeCodesPage() {
             sortValue={sortBy}
             onSortChange={setSortBy}
           />
-          {canManage && isPathAvailable('/masters/charge-codes/new') && (
+          {canCreate && isPathAvailable('/masters/charge-codes/new') && (
             <Link href="/masters/charge-codes/new" className="gecko-btn gecko-btn-primary gecko-btn-sm">
               <Icon name="plus" size={16} /> New Charge Code
             </Link>

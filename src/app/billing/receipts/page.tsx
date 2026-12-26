@@ -37,9 +37,10 @@ import { saveBlob } from '@/lib/api/client';
 import { amount } from '@/lib/api/charges';
 import { formatDateTime } from '@/lib/format';
 import {
-  presetRange, RECEIPTS_LIST_PATH, REPORT_PERMISSIONS, toCsv, type ReceiptRow,
+  presetRange, RECEIPTS_LIST_PATH, toCsv, type ReceiptRow,
 } from '@/lib/api/reports';
 import { CHANNEL_LABEL } from '@/lib/api/window';
+import { RIGHTS } from '@/lib/auth/rights';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
 
 type Preset = 'today' | 'yesterday' | 'thisMonth' | 'lastMonth';
@@ -56,9 +57,13 @@ const DEFAULTS: Record<string, string> = { preset: 'today', status: '' };
 export default function CashReceiptsPage() {
   const router = useRouter();
   const { branch } = useFacility();
-  const { can, permissionsReady } = useSession();
+  const { can, canAt, permissionsReady } = useSession();
   const branchId = branch?.branchId ?? '';
-  const mayView = can(REPORT_PERMISSIONS.receipts);
+  // One right per button (src/lib/auth/rights.ts). The list's own right is
+  // screen only; the API reads the receipts on revenue.charge.view.
+  const mayView = can(RIGHTS.receipt.view);
+  /** A new cash bill takes money. */
+  const mayCollect = canAt(RIGHTS.cash.collect, branchId);
 
   const [filters, setFilters] = useState<Record<string, string>>(DEFAULTS);
   const range = presetRange((filters.preset || 'today') as Preset);
@@ -116,16 +121,18 @@ export default function CashReceiptsPage() {
         {/* Customer Cash Bill came off the menu on 2026-10-08, so the way to
             raise one is from the register of what has already been raised. */}
         <div className="gecko-toolbar">
-          <Link href="/billing/cash-bills" className="gecko-btn gecko-btn-primary gecko-btn-sm">
-            <Icon name="plus" size={13} /> New cash bill
-          </Link>
+          {mayCollect && (
+            <Link href="/billing/cash-bills" className="gecko-btn gecko-btn-primary gecko-btn-sm">
+              <Icon name="plus" size={13} /> New cash bill
+            </Link>
+          )}
         </div>
       </div>
 
       {permissionsReady && !mayView && (
         <div role="status" className="gecko-alert gecko-alert-warning">
           <Icon name="lock" size={16} />
-          <span>Reading receipts needs the charge-view permission. Ask an accounts user to raise it.</span>
+          <span>Reading receipts needs the receipt-view permission. Ask an accounts user to raise it.</span>
         </div>
       )}
 

@@ -9,6 +9,8 @@ import { useApiList } from '@/lib/api/use-api';
 import { useSession } from '@/lib/auth/session';
 import { dwellLabel, formatContainerNo, formatDateTime, type YardContainer } from '@/lib/api/tos';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
+import { AccessPending } from '@/components/ui/AccessPending';
+import { YARD_STOCK_PERMISSIONS } from '@/lib/api/yard-stock';
 
 /**
  * WHAT IS IN THE YARD — live against gecko_tos `yard.vw_container_in_yard`.
@@ -20,7 +22,9 @@ import { ErrorBanner } from '@/components/ui/ErrorBanner';
  * can invoice or load.
  */
 export default function YardStockPage() {
-  const { user } = useSession();
+  const { user, can, permissionsReady } = useSession();
+  /** The screen's own view right (screen only: the API does not check it). */
+  const mayView = can(YARD_STOCK_PERMISSIONS.screen);
   const branchId = user?.branches?.[0] ?? null;
 
   const [load, setLoad] = useState<'' | 'FULL' | 'EMPTY'>('');
@@ -38,7 +42,7 @@ export default function YardStockPage() {
     return `/api/tos/yard/containers?${parts.join('&')}`;
   }, [branchId, load, heldOnly, minDays, search]);
 
-  const { data, loading, error, totalCount, reload } = useApiList<YardContainer>(query);
+  const { data, loading, error, totalCount, reload } = useApiList<YardContainer>(mayView ? query : null);
   const rows = data ?? [];
   const { page, setPage, pageSize, setPageSize, pageItems, totalPages, totalItems, startRow, endRow } = usePagination(rows, 25);
 
@@ -48,6 +52,15 @@ export default function YardStockPage() {
     held: rows.filter(r => r.isHeld).length,
     ageing: rows.filter(r => r.daysInYard >= 7).length,
   }), [rows]);
+
+  if (!mayView) {
+    return permissionsReady ? (
+      <div role="status" className="gecko-alert gecko-alert-warning">
+        <Icon name="lock" size={16} />
+        <span>You do not have access to Yard Stock.</span>
+      </div>
+    ) : <AccessPending />;
+  }
 
   return (
     <div className="gecko-stack gecko-stack-xl" style={{ maxWidth: 'var(--gecko-container-max)', margin: '0 auto', paddingBottom: 60 }}>

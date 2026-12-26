@@ -2,8 +2,34 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '@/components/ui/Icon';
 import {
-  groupPermissions, moduleChoices, type PermissionDef, type PermissionGroup,
+  STANDARD_BUTTONS, groupPermissions, moduleChoices, shortName, splitSection,
+  type PermissionDef, type PermissionGroup, type PermissionSection,
 } from '@/lib/api/admin-users';
+
+/** Said under a block where New or Edit is ticked and Save is not (owner wording). */
+export const FORM_WITHOUT_SAVE = 'This role can open the form but cannot save it.';
+/** Said under a block where a button is ticked and View is not. */
+export const BUTTON_WITHOUT_VIEW = 'This role has buttons here but cannot open the page: View is not ticked.';
+/** Said in the older-rights group. */
+const OLDER_RIGHTS_NOTE = 'Replaced by the rights above. TOS screens no longer use these.';
+
+/**
+ * WHAT IS ODD ABOUT A BLOCK'S TICKS — warnings only, nothing is blocked.
+ * New or Edit without Save opens a form that cannot be stored; any button
+ * without View is a button on a page the role cannot open.
+ */
+export function sectionWarnings(s: PermissionSection, ticked: (code: string) => boolean): string[] {
+  const { rows, others } = splitSection(s);
+  const on = (p?: PermissionDef) => !!p && ticked(p.permissionCode);
+  const out: string[] = [];
+  if (rows.some(r => (on(r.cells.create) || on(r.cells.edit)) && r.cells.save && !on(r.cells.save))) out.push(FORM_WITHOUT_SAVE);
+  const primary = rows.find(r => r.cells.view);
+  const rowWithoutView = rows.some(r => r.cells.view && !on(r.cells.view)
+    && STANDARD_BUTTONS.some(b => b.key !== 'view' && on(r.cells[b.key])));
+  const othersWithoutView = !!primary && !on(primary.cells.view) && others.some(p => on(p));
+  if (rowWithoutView || othersWithoutView) out.push(BUTTON_WITHOUT_VIEW);
+  return out;
+}
 
 /** What changed in a set of codes against what is saved. */
 export interface RightsDiff { added: string[]; removed: string[] }
@@ -26,6 +52,15 @@ export function applySection(saved: readonly string[], picked: readonly string[]
 
 /**
  * THE RIGHTS OF A ROLE, ONE COLLAPSIBLE SECTION PER MODULE (owner, 2026-12-10).
+ *
+ * ONE RIGHT PER BUTTON (owner, 2026-12-26): inside a module, one block per page
+ * (the right's `section`). A block shows the page's standard rights as the
+ * columns View · New · Edit · Save · Delete, and every other right of the page
+ * as a named tick box under them; a right with no section is in "Other". The
+ * replaced rights ("Older rights (replaced)") are one group at the very end,
+ * closed and read only — they are never taken out of what is saved. A block
+ * warns, without blocking, when New or Edit is ticked without Save, or a
+ * button without View.
  *
  * 142 checkboxes on one page made the role screen a scroll. Each module is now
  * a section that opens on demand and says "7 / 18" while closed; a search and
@@ -71,10 +106,10 @@ export function RightsPanel({
   const visibleRows = (g: PermissionGroup) => g.permissions.filter(p =>
     (!grantedOnly || pickedSet.has(p.permissionCode))
     && (!q || p.displayName.toLowerCase().includes(q) || p.permissionCode.toLowerCase().includes(q)
-      || (p.description ?? '').toLowerCase().includes(q)));
+      || (p.description ?? '').toLowerCase().includes(q) || (p.section ?? '').toLowerCase().includes(q)));
 
   const shownGroups = groups
-    .filter(g => !module || g.filterCode === module)
+    .filter(g => !module || (!g.legacy && g.filterCode === module))
     .map(g => ({ g, rows: visibleRows(g) }))
     .filter(x => !filtering || x.rows.length > 0);
 
@@ -85,14 +120,15 @@ export function RightsPanel({
 
   /** A section opens on a click, and on its own when a search, a filter or an edit makes it worth seeing. */
   const isOpen = (g: PermissionGroup) =>
-    open.has(g.moduleCode) || filtering || (!!module && shownGroups.length <= 2);
+    open.has(g.moduleCode) || filtering || (!g.legacy && !!module && shownGroups.length <= 2);
 
   const toggleOpen = (code: string) => setOpen(s => {
     const n = new Set(s);
     if (n.has(code)) n.delete(code); else n.add(code);
     return n;
   });
-  const setAllOpen = (on: boolean) => setOpen(on ? new Set(shownGroups.map(x => x.g.moduleCode)) : new Set());
+  // "Expand all" leaves the replaced rights closed: they are reference, not work.
+  const setAllOpen = (on: boolean) => setOpen(on ? new Set(shownGroups.filter(x => !x.g.legacy).map(x => x.g.moduleCode)) : new Set());
 
   const toggle = (code: string) =>
     onChange(pickedSet.has(code) ? picked.filter(x => x !== code) : [...picked, code]);
@@ -168,6 +204,8 @@ export function RightsPanel({
           const d = diffOf(g);
           const changed = d.added.length + d.removed.length > 0;
           const expanded = isOpen(g);
+          const shownCodes = new Set(rows.map(p => p.permissionCode));
+          const warnings = g.legacy ? 0 : g.sections.reduce((n, sec) => n + sectionWarnings(sec, c => pickedSet.has(c)).length, 0);
           return (
             <section key={g.moduleCode} className={`gecko-rights-group${changed ? ' gecko-rights-group-changed' : ''}`}>
               <div className="gecko-row gecko-rights-group-head">
@@ -177,6 +215,11 @@ export function RightsPanel({
                   <span className="gecko-eyebrow">{g.name}</span>
                 </button>
                 <span className="gecko-cell-meta gecko-rights-count">{on} / {codes.length}</span>
+                {warnings > 0 && (
+                  <span className="gecko-rights-warn-count" title="Some pages here have a button without View, or a form without Save">
+                    <Icon name="alertTriangle" size={12} /> {warnings}
+                  </span>
+                )}
                 {changed && (
                   <span className="gecko-cell-meta gecko-rights-diff" title="Not saved yet">
                     {d.added.length > 0 && <span className="gecko-rights-added">+{d.added.length}</span>}
@@ -184,7 +227,7 @@ export function RightsPanel({
                   </span>
                 )}
                 <div className="gecko-flex-1" />
-                {changed && saved && !readOnly && (
+                {changed && saved && !readOnly && !g.legacy && (
                   <>
                     <button type="button" className="gecko-btn gecko-btn-ghost gecko-btn-sm" disabled={busy}
                       onClick={() => undoSection(codes)}>Undo</button>
@@ -194,30 +237,24 @@ export function RightsPanel({
                     )}
                   </>
                 )}
-                {!readOnly && (
+                {!readOnly && !g.legacy && (
                   <SectionCheck all={on === codes.length} some={on > 0} disabled={busy}
                     label={`All rights in ${g.name}`} onToggle={() => toggleSection(codes)} />
                 )}
               </div>
-              {expanded && (
-                <div className="gecko-check-list">
-                  {rows.map(p => {
-                    const ticked = pickedSet.has(p.permissionCode);
-                    const was = saved?.includes(p.permissionCode);
-                    const edit = saved && ticked !== was ? (ticked ? ' gecko-check-row-added' : ' gecko-check-row-removed') : '';
-                    return (
-                      <label key={p.permissionCode}
-                        className={`gecko-check-row${ticked ? ' gecko-check-row-on' : ''}${readOnly ? ' gecko-check-row-locked' : ''}${edit}`}
-                        title={p.description ?? undefined}>
-                        <input type="checkbox" checked={ticked} disabled={readOnly || busy}
-                          onChange={() => toggle(p.permissionCode)} />
-                        <span className="gecko-check-label">{p.displayName}</span>
-                        <span className="gecko-cell-meta gecko-text-mono">{p.permissionCode}</span>
-                      </label>
-                    );
-                  })}
+              {expanded && g.legacy && (
+                <div className="gecko-cell-meta gecko-rights-legacy-note">
+                  <Icon name="info" size={12} /> {OLDER_RIGHTS_NOTE}
                 </div>
               )}
+              {expanded && g.sections.map(sec => {
+                if (!sec.permissions.some(p => shownCodes.has(p.permissionCode))) return null;
+                return (
+                  <SectionBlock key={sec.name} section={sec} titled={!g.legacy} shown={shownCodes}
+                    ticked={c => pickedSet.has(c)} saved={saved} readOnly={readOnly || !!g.legacy} busy={busy}
+                    onToggle={toggle} />
+                );
+              })}
             </section>
           );
         })}
@@ -252,5 +289,91 @@ function SectionCheck({ all, some, disabled, label, onToggle }: {
       <input ref={ref} type="checkbox" checked={all} disabled={disabled} aria-label={label} onChange={onToggle} />
       <span className="gecko-cell-meta">All</span>
     </label>
+  );
+}
+
+/**
+ * ONE PAGE'S RIGHTS: the grid of View · New · Edit · Save · Delete, the page's
+ * other rights as named tick boxes, and its warnings. `shown` — the codes the
+ * search / granted-only switch leaves visible.
+ */
+function SectionBlock({ section, titled, shown, ticked, saved, readOnly, busy, onToggle }: {
+  section: PermissionSection;
+  titled: boolean;
+  shown: Set<string>;
+  ticked: (code: string) => boolean;
+  saved?: string[];
+  readOnly?: boolean;
+  busy?: boolean;
+  onToggle: (code: string) => void;
+}) {
+  const { rows, others } = splitSection(section);
+  const gridRows = rows.filter(r => Object.values(r.cells).some(p => p && shown.has(p.permissionCode)));
+  const named = others.filter(p => shown.has(p.permissionCode));
+  const warnings = readOnly && !titled ? [] : sectionWarnings(section, ticked);
+  const labelled = rows.length > 1;
+  const editClass = (code: string) => {
+    if (!saved) return '';
+    const was = saved.includes(code);
+    const is = ticked(code);
+    return is === was ? '' : is ? ' gecko-rights-cell-added' : ' gecko-rights-cell-removed';
+  };
+
+  return (
+    <div className="gecko-rights-block">
+      {titled && <div className="gecko-rights-block-title">{section.name}</div>}
+      {gridRows.length > 0 && (
+        <table className="gecko-rights-grid">
+          <thead>
+            <tr>
+              {labelled && <th scope="col" className="gecko-rights-grid-stem" />}
+              {STANDARD_BUTTONS.map(b => <th key={b.key} scope="col">{b.label}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {gridRows.map(r => (
+              <tr key={r.stem}>
+                {labelled && <th scope="row" className="gecko-rights-grid-stem gecko-text-mono">{r.stem}</th>}
+                {STANDARD_BUTTONS.map(b => {
+                  const p = r.cells[b.key];
+                  if (!p) return <td key={b.key} className="gecko-rights-cell-none" aria-label={`No ${b.label} right`}>—</td>;
+                  return (
+                    <td key={b.key} className={`gecko-rights-cell${editClass(p.permissionCode)}`}>
+                      <input type="checkbox" checked={ticked(p.permissionCode)} disabled={readOnly || busy}
+                        aria-label={`${section.name}: ${b.label}`} title={`${shortName(p, section.name)} · ${p.permissionCode}`}
+                        onChange={() => onToggle(p.permissionCode)} />
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {named.length > 0 && (
+        <div className="gecko-check-list">
+          {named.map(p => {
+            const on = ticked(p.permissionCode);
+            const was = saved?.includes(p.permissionCode);
+            const edit = saved && on !== was ? (on ? ' gecko-check-row-added' : ' gecko-check-row-removed') : '';
+            return (
+              <label key={p.permissionCode}
+                className={`gecko-check-row${on ? ' gecko-check-row-on' : ''}${readOnly ? ' gecko-check-row-locked' : ''}${edit}`}
+                title={p.description ?? undefined}>
+                <input type="checkbox" checked={on} disabled={readOnly || busy}
+                  onChange={() => onToggle(p.permissionCode)} />
+                <span className="gecko-check-label">{titled ? shortName(p, section.name) : p.displayName}</span>
+                <span className="gecko-cell-meta gecko-text-mono">{p.permissionCode}</span>
+              </label>
+            );
+          })}
+        </div>
+      )}
+      {warnings.map(w => (
+        <div key={w} role="note" className="gecko-rights-warn">
+          <Icon name="alertTriangle" size={12} /> {w}
+        </div>
+      ))}
+    </div>
   );
 }

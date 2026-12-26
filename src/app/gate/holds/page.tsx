@@ -16,6 +16,19 @@ import {
   type HoldBoardRow, type HoldSummary,
 } from '@/lib/api/holds';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
+import { AccessPending } from '@/components/ui/AccessPending';
+import { RIGHTS } from '@/lib/auth/rights';
+
+/**
+ * Which release right a hold's authority asks for (one right per button,
+ * 2026-12-26). An authority not listed here falls back to the right the API
+ * names on the row (`releasePermission`).
+ */
+const RELEASE_RIGHT: Record<string, string> = {
+  DEPOT_OPERATIONS: RIGHTS.hold.releaseOperations,
+  LINE: RIGHTS.hold.releaseLine,
+  DEPOT_FINANCE: RIGHTS.hold.releaseFinance,
+};
 
 /**
  * HOLDS BOARD — live against gecko_tos `yard.container_hold` (TIER3 §7).
@@ -31,7 +44,13 @@ import { ErrorBanner } from '@/components/ui/ErrorBanner';
 type Tab = 'ACTIVE' | 'RELEASED';
 
 export default function HoldsBoardPage() {
-  const { user } = useSession();
+  const { user, can, canAt, permissionsReady } = useSession();
+  /** The right a row's Release asks for, at the row's depot (any depot for a box in no yard). */
+  const mayRelease = (row: HoldBoardRow) => {
+    const right = (row.hold.releaseAuthority && RELEASE_RIGHT[row.hold.releaseAuthority]) || row.releasePermission;
+    if (!right) return false;
+    return row.depotBranchId ? canAt(right, row.depotBranchId) : can(right);
+  };
   const [tab, setTab] = useState<Tab>('ACTIVE');
   const [branchId, setBranchId] = useState('');
   const [holdCode, setHoldCode] = useState('');
@@ -54,6 +73,15 @@ export default function HoldsBoardPage() {
   const depots = (s?.byDepot ?? []).filter(d => d.branchId !== null);
   const reload = () => { summary.reload(); list.reload(); };
   const error = summary.error ?? list.error;
+
+  if (!can(RIGHTS.hold.view)) {
+    return permissionsReady ? (
+      <div role="status" className="gecko-alert gecko-alert-warning">
+        <Icon name="lock" size={16} />
+        <span>You do not have access to the holds board.</span>
+      </div>
+    ) : <AccessPending />;
+  }
 
   return (
     <div className="gecko-stack gecko-stack-xl" style={{ maxWidth: 'var(--gecko-container-max)', margin: '0 auto', paddingBottom: 60 }}>
@@ -210,7 +238,7 @@ export default function HoldsBoardPage() {
                         </td>
                         <td>{h.releaseAuthority ? (AUTHORITY_LABEL[h.releaseAuthority] ?? h.releaseAuthority) : '—'}</td>
                         <td style={{ textAlign: 'right' }}>
-                          {row.canRelease
+                          {row.canRelease && mayRelease(row)
                             ? <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={() => setReleasing(row)}>Release</button>
                             : <span className="gecko-cell-meta" title={row.releasePermission ? `Needs ${row.releasePermission}` : 'The hold type no longer exists in master data'}>
                                 {row.releasePermission ? 'not yours to lift' : 'restore hold type'}

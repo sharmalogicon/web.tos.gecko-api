@@ -6,6 +6,7 @@ import { DateField } from '@/components/ui/DateField';
 import { useApi } from '@/lib/api/use-api';
 import { ApiError } from '@/lib/api/problem';
 import { useSession } from '@/lib/auth/session';
+import { RIGHTS } from '@/lib/auth/rights';
 import { formatDate, formatDateTime } from '@/lib/format';
 import {
   CUTOFF_KINDS, addCutoffException, cutoffExceptionsPath, effectiveCutoffsPath,
@@ -64,7 +65,7 @@ export function VoyagePanel({
   apiHasNewFields?: boolean;
 }) {
   const { can } = useSession();
-  const mayOverride = can('tos.cutoff.override');
+  const mayOverride = can(RIGHTS.booking.cutoffOverride);
   const call = calls.find(c => c.vesselCallId === vesselCallId) ?? null;
 
   const cutoffs = useApi<EffectiveCutoff[]>(

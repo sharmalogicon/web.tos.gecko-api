@@ -9,6 +9,7 @@ import { PORTS_PATH, type Port } from '@/lib/api/logistics';
 import { fromRegistry, requestFrom, saveRegistry, type RegistryRow } from '@/lib/api/container-master';
 import { formatDateTime } from '@/lib/format';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
+import { READ_ONLY_NOTE } from '@/lib/auth/rights';
 
 /**
  * FIXED PORTS — Vector's "Fix Port Details", on its own tab.
@@ -28,11 +29,14 @@ import { ErrorBanner } from '@/components/ui/ErrorBanner';
  * are editing one record — and the page re-reads so the loser can re-apply.
  */
 
-export function FixedPortsTab({ registry, registryError, canView, canEdit, onSaved }: {
+export function FixedPortsTab({ registry, registryError, canView, canEdit, canSave, onSaved }: {
   registry: RegistryRow | null;
   registryError: number | null;
   canView: boolean;
+  /** `tos.container.edit`: open the ports for editing. */
   canEdit: boolean;
+  /** `tos.container.save`: store them. Edit without Save shows READ_ONLY_NOTE. */
+  canSave: boolean;
   onSaved: () => void;
 }) {
   if (!canView) return <WhenDenied fallback={<div className="gecko-cell-meta">Loading…</div>}><div className="gecko-cell-meta">You do not have access to the container registry.</div></WhenDenied>;
@@ -54,11 +58,15 @@ export function FixedPortsTab({ registry, registryError, canView, canEdit, onSav
     return <div className="gecko-cell-meta">{registryError ? 'The registry could not be read.' : 'Reading the registry…'}</div>;
   }
   // Keyed on the version: a save re-reads, and the editor starts from what came back.
-  return <Ports key={registry.rowVersion} registry={registry} canEdit={canEdit} onSaved={onSaved} />;
+  return <Ports key={registry.rowVersion} registry={registry} canEdit={canEdit && canSave}
+    readOnly={canEdit && !canSave} onSaved={onSaved} />;
 }
 
-function Ports({ registry, canEdit, onSaved }: {
-  registry: RegistryRow; canEdit: boolean; onSaved: () => void;
+function Ports({ registry, canEdit, readOnly, onSaved }: {
+  registry: RegistryRow; canEdit: boolean;
+  /** Holds Edit but not Save: say so, in READ_ONLY_NOTE's words. */
+  readOnly: boolean;
+  onSaved: () => void;
 }) {
   const { toast } = useToast();
   const saved = useMemo(() => [...(registry.fixedPortCodes ?? [])], [registry.fixedPortCodes]);
@@ -121,6 +129,8 @@ function Ports({ registry, canEdit, onSaved }: {
               : `Restricted to ${codes.length} port${codes.length === 1 ? '' : 's'}; an export gate-out to any other is refused.`}
           </span>
         </div>
+
+        {readOnly && <span className="gecko-cm-readonly">{READ_ONLY_NOTE}</span>}
 
         {canEdit && (
           <div className="gecko-cm-port-add">

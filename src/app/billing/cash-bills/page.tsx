@@ -31,6 +31,7 @@ import { TableSkeleton } from '@/components/ui/TableSkeleton';
 import { useToast } from '@/components/ui/Toast';
 import { useApi } from '@/lib/api/use-api';
 import { useSession } from '@/lib/auth/session';
+import { RIGHTS } from '@/lib/auth/rights';
 import { useFacility } from '@/lib/api/facility';
 import { ApiError } from '@/lib/api/problem';
 import { newIdempotencyKey } from '@/lib/api/client';
@@ -39,7 +40,7 @@ import { formatContainerNo } from '@/lib/api/tos';
 import { getParty } from '@/lib/api/parties';
 import { receiptByNo } from '@/lib/api/cash-bills';
 import {
-  CASH_BILL_PERMISSION, cashBillLinesPath, cashBillTotals, createCashBill,
+  cashBillLinesPath, cashBillTotals, createCashBill,
   needsReference, PAYMENT_TOLERANCE,
   type CashBillLine, type CashBillPayment, type WithholdingRate,
 } from '@/lib/api/cash-bills';
@@ -74,10 +75,11 @@ function CashBill() {
     [chargesParam]);
 
   const { toast } = useToast();
-  const { user, permissionsReady } = useSession();
+  const { canAt, permissionsReady } = useSession();
   const { branch } = useFacility();
   const branchId = branch?.branchId ?? '';
-  const mayCollect = (user?.permissions ?? []).includes(CASH_BILL_PERMISSION);
+  /** Taking money: revenue.cash.collect at this depot (one right per button). */
+  const mayCollect = canAt(RIGHTS.cash.collect, branchId);
 
   const [picked, setPicked] = useState<PickedCustomer | null>(null);
   const [orderFilter, setOrderFilter] = useState(fromOrder);
@@ -500,9 +502,11 @@ function CashBill() {
         <span className="gecko-cell-meta gecko-flex-1">
           {why || <>Issuing <strong className="gecko-mono">{m(totals.nett)}</strong> against {selected.length} charge{selected.length === 1 ? '' : 's'}. A saved bill is never edited — to change it, void it and bill again.</>}
         </span>
-        <button className="gecko-btn gecko-btn-primary" disabled={!ready} onClick={() => void save()}>
-          <Icon name="print" size={14} /> {saving ? 'Issuing…' : `Save and print ${m(totals.nett)}`}
-        </button>
+        {mayCollect && (
+          <button className="gecko-btn gecko-btn-primary" disabled={!ready} onClick={() => void save()}>
+            <Icon name="print" size={14} /> {saving ? 'Issuing…' : `Save and print ${m(totals.nett)}`}
+          </button>
+        )}
       </div>
     </div>
   );

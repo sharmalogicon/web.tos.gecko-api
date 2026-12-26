@@ -11,6 +11,7 @@
  * Each read is scoped by the API: a gate clerk sees only the stays and EIRs at
  * their own depot. No price is read here — charges are per booking at the cash window.
  */
+import { RIGHTS } from '@/lib/auth/rights';
 
 export const STORY_PERMISSIONS = {
   gateView: 'tos.gate.view',
@@ -20,6 +21,8 @@ export const STORY_PERMISSIONS = {
   registryView: 'mdm.equipment.view',
   yardView: 'mdm.org.view',
 } as const;
+/** The Unit page itself (screen only: the API does not check it). */
+export const UNIT_PAGE_VIEW = RIGHTS.container.view;
 
 export const storyPath = (no: string) => `/api/tos/containers/${encodeURIComponent(no)}/story`;
 export const registryPath = (no: string) => `/api/master/containers/${encodeURIComponent(no)}`;

@@ -15,6 +15,8 @@ import {
 } from '@/lib/api/receipts';
 import { CustomerPicker, type PickedCustomer } from './PartyPicker';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
+import { useSession } from '@/lib/auth/session';
+import { RIGHTS } from '@/lib/auth/rights';
 
 /** What the dialog does: a payer split, a payer change, or one part per container / per charge code. */
 export type SplitMode = 'split' | 'reissue' | SplitBy;
@@ -129,6 +131,9 @@ export function SplitReceiptModal({ receiptId, initialMode, onClose, onDone, onS
   /** The parts of a split by container / charge code, once it is done. */
   const [byResult, setByResult] = useState<SplitByResult | null>(null);
   const [printing, setPrinting] = useState(false);
+  /** Print = revenue.receipt.print at the receipt's depot (one right per button). */
+  const { canAt } = useSession();
+  const mayPrint = canAt(RIGHTS.receipt.print, receipt?.branchId ?? null);
   const [printProblem, setPrintProblem] = useState<ApiError | null>(null);
   // Nothing to divide with one charge — and nothing MAY be divided unless the
   // API would take it, so yesterday's receipt is a payer change.
@@ -395,10 +400,12 @@ export function SplitReceiptModal({ receiptId, initialMode, onClose, onDone, onS
         footer={
           <>
             <span className="gecko-flex-1" />
-            <button className="gecko-btn gecko-btn-outline gecko-btn-sm" disabled={printing} onClick={() => void printAll(byResult)}>
-              {printing ? <span className="gecko-spinner gecko-spinner-sm" /> : <Icon name="printer" size={13} />}
-              {printing ? 'Preparing…' : `Print all ${byResult.parts.length}`}
-            </button>
+            {mayPrint && (
+              <button className="gecko-btn gecko-btn-outline gecko-btn-sm" disabled={printing} onClick={() => void printAll(byResult)}>
+                {printing ? <span className="gecko-spinner gecko-spinner-sm" /> : <Icon name="printer" size={13} />}
+                {printing ? 'Preparing…' : `Print all ${byResult.parts.length}`}
+              </button>
+            )}
             <button className="gecko-btn gecko-btn-primary gecko-btn-sm" onClick={done}>Done</button>
           </>
         }>

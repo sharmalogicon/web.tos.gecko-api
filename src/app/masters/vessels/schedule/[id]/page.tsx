@@ -11,6 +11,10 @@ import { apiSend } from '@/lib/api/client';
 import { ApiError } from '@/lib/api/problem';
 import { formatDateTime } from '@/lib/format';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { AccessPending } from '@/components/ui/AccessPending';
+import { useSession } from '@/lib/auth/session';
+import { RIGHTS, READ_ONLY_NOTE } from '@/lib/auth/rights';
 
 /**
  * LIVE against gecko_tos (vessel.vessel_call + vessel_call_line +
@@ -235,8 +239,10 @@ function CancelForm({ call, onDone }: { call: VesselCall; onDone: () => void }) 
 // ── cut-off editor ──────────────────────────────────────────────────────────
 interface EditRow { key: string; kind: string; lineCode: string; branchId: string | null; at: string; remarks: string }
 
-function CutoffEditor({ call, lines, cutoffs, onDone, onClose }: {
+function CutoffEditor({ call, lines, cutoffs, canSave, onDone, onClose }: {
   call: VesselCall; lines: Line[]; cutoffs: Cutoff[]; onDone: () => void; onClose: () => void;
+  /** .save: without it the editor opens read-only, with READ_ONLY_NOTE. */
+  canSave: boolean;
 }) {
   // DERIVED rows are not sent: the server re-derives them from the port cut-offs.
   const [rows, setRows] = useState<EditRow[]>(() => cutoffs.filter(c => c.source !== 'DERIVED').map(c => ({
@@ -289,24 +295,26 @@ function CutoffEditor({ call, lines, cutoffs, onDone, onClose }: {
             <React.Fragment key={r.key}>
               <tr>
                 <td>
-                  <select className="gecko-input gecko-input-sm" value={r.kind} onChange={e => set(r.key, { kind: e.target.value })}>
+                  <select className="gecko-input gecko-input-sm" value={r.kind} disabled={!canSave} onChange={e => set(r.key, { kind: e.target.value })}>
                     {KINDS.map(k => <option key={k} value={k}>{k}</option>)}
                   </select>
                 </td>
                 <td>
-                  <select className="gecko-input gecko-input-sm" value={r.lineCode} onChange={e => set(r.key, { lineCode: e.target.value })}>
+                  <select className="gecko-input gecko-input-sm" value={r.lineCode} disabled={!canSave} onChange={e => set(r.key, { lineCode: e.target.value })}>
                     <option value="">every line</option>
                     {lines.map(l => <option key={l.lineCode} value={l.lineCode}>{l.lineCode}</option>)}
                   </select>
                 </td>
                 <td className="gecko-cell-meta" title={r.branchId ?? undefined}>{r.branchId ? 'one branch' : 'every branch'}</td>
-                <td><DateField withTime size="sm" value={r.at} onChange={at => set(r.key, { at })} aria-label="Cut-off time" /></td>
-                <td><input className="gecko-input gecko-input-sm" maxLength={300} value={r.remarks} onChange={e => set(r.key, { remarks: e.target.value })} /></td>
+                <td><DateField withTime size="sm" value={r.at} disabled={!canSave} onChange={at => set(r.key, { at })} aria-label="Cut-off time" /></td>
+                <td><input className="gecko-input gecko-input-sm" maxLength={300} value={r.remarks} disabled={!canSave} onChange={e => set(r.key, { remarks: e.target.value })} /></td>
                 <td>
-                  <button type="button" aria-label="Remove cut-off" onClick={() => setRows(rs => rs.filter(x => x.key !== r.key))}
-                    style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--gecko-text-disabled)' }}>
-                    <Icon name="trash" size={14} />
-                  </button>
+                  {canSave && (
+                    <button type="button" aria-label="Remove cut-off" onClick={() => setRows(rs => rs.filter(x => x.key !== r.key))}
+                      style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--gecko-text-disabled)' }}>
+                      <Icon name="trash" size={14} />
+                    </button>
+                  )}
                 </td>
               </tr>
               {rowError(i) && (
@@ -317,13 +325,17 @@ function CutoffEditor({ call, lines, cutoffs, onDone, onClose }: {
         </tbody>
       </table>
       <div className="gecko-row" style={{ gap: 8 }}>
-        <button className="gecko-btn gecko-btn-ghost gecko-btn-sm" onClick={add}><Icon name="plus" size={14} /> Add cut-off</button>
-        <span className="gecko-cell-meta">A port cut-off with no whole-call yard cut-off gets one derived automatically.</span>
+        {canSave && <button className="gecko-btn gecko-btn-ghost gecko-btn-sm" onClick={add}><Icon name="plus" size={14} /> Add cut-off</button>}
+        <span className="gecko-cell-meta">
+          {canSave ? 'A port cut-off with no whole-call yard cut-off gets one derived automatically.' : READ_ONLY_NOTE}
+        </span>
         <div className="gecko-row" style={{ gap: 8, marginLeft: 'auto' }}>
           <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={onClose} disabled={busy}>Close</button>
-          <button className="gecko-btn gecko-btn-primary gecko-btn-sm" onClick={save} disabled={busy}>
-            <Icon name="save" size={14} /> {busy ? 'Saving…' : 'Save cut-offs'}
-          </button>
+          {canSave && (
+            <button className="gecko-btn gecko-btn-primary gecko-btn-sm" onClick={save} disabled={busy}>
+              <Icon name="save" size={14} /> {busy ? 'Saving…' : 'Save cut-offs'}
+            </button>
+          )}
         </div>
       </div>
     </div>
@@ -382,6 +394,24 @@ export default function VesselCallDetailPage() {
 
   const done = () => { setPanel('none'); reload(); };
 
+  // One right per button. Edit opens the cut-off editor; its Save needs .save.
+  const { can, permissionsReady } = useSession();
+  const mayView = can(RIGHTS.vesselCall.view);
+  const mayActuals = can(RIGHTS.vesselCall.actuals);
+  const mayCancel = can(RIGHTS.vesselCall.cancel);
+  const mayEdit = can(RIGHTS.vesselCall.edit);
+  const maySave = can(RIGHTS.vesselCall.save);
+
+  if (!mayView && !permissionsReady) return <AccessPending />;
+  if (!mayView) {
+    return (
+      <div className="gecko-card">
+        <EmptyState icon="lock" title="Not your screen"
+          description={`Reading a vessel call needs ${RIGHTS.vesselCall.view}. Ask a supervisor.`} />
+      </div>
+    );
+  }
+
   if (loading && !data) {
     return <div className="gecko-cell-meta" style={{ padding: 60, textAlign: 'center' }}>Loading vessel call…</div>;
   }
@@ -437,10 +467,12 @@ export default function VesselCallDetailPage() {
         </div>
         <div className="gecko-row" style={{ gap: 8 }}>
           <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={reload}><Icon name="refreshCcw" size={15} /> Refresh</button>
-          <button className="gecko-btn gecko-btn-outline gecko-btn-sm" disabled={frozen} onClick={() => toggle('actuals')}>
-            <Icon name="anchor" size={15} /> Record actuals
-          </button>
-          {!call.ata && (
+          {mayActuals && (
+            <button className="gecko-btn gecko-btn-outline gecko-btn-sm" disabled={frozen} onClick={() => toggle('actuals')}>
+              <Icon name="anchor" size={15} /> Record actuals
+            </button>
+          )}
+          {mayCancel && !call.ata && (
             <button className="gecko-btn gecko-btn-outline gecko-btn-sm" disabled={frozen} onClick={() => toggle('cancel')} style={{ color: frozen ? undefined : 'var(--gecko-error-600)' }}>
               <Icon name="x" size={15} /> Cancel call
             </button>
@@ -457,13 +489,13 @@ export default function VesselCallDetailPage() {
         </div>
       )}
 
-      {panel === 'actuals' && !frozen && (
+      {panel === 'actuals' && !frozen && mayActuals && (
         <div style={card}>
           <div style={cardHead}><Icon name="anchor" size={15} /><span style={{ fontSize: 13, fontWeight: 700 }}>Record actuals</span></div>
           <ActualsForm call={call} onDone={done} />
         </div>
       )}
-      {panel === 'cancel' && !frozen && !call.ata && (
+      {panel === 'cancel' && !frozen && !call.ata && mayCancel && (
         <div style={{ ...card, borderColor: 'var(--gecko-error-200)' }}>
           <div style={cardHead}><Icon name="x" size={15} style={{ color: 'var(--gecko-error-600)' }} /><span style={{ fontSize: 13, fontWeight: 700 }}>Cancel {call.callRef}</span></div>
           <CancelForm call={call} onDone={done} />
@@ -531,12 +563,14 @@ export default function VesselCallDetailPage() {
               <Icon name="clock" size={15} style={{ color: 'var(--gecko-primary-600)' }} />
               <span style={{ fontSize: 13, fontWeight: 700 }}>Cut-offs</span>
               <span className="gecko-cell-meta">— yard before port before ETD, refused otherwise</span>
-              <button className="gecko-btn gecko-btn-outline gecko-btn-sm" style={{ marginLeft: 'auto' }} disabled={frozen} onClick={() => toggle('cutoffs')}>
-                <Icon name="edit" size={14} /> {panel === 'cutoffs' ? 'Editing…' : 'Edit cut-offs'}
-              </button>
+              {mayEdit && (
+                <button className="gecko-btn gecko-btn-outline gecko-btn-sm" style={{ marginLeft: 'auto' }} disabled={frozen} onClick={() => toggle('cutoffs')}>
+                  <Icon name="edit" size={14} /> {panel === 'cutoffs' ? 'Editing…' : 'Edit cut-offs'}
+                </button>
+              )}
             </div>
-            {panel === 'cutoffs' && !frozen ? (
-              <CutoffEditor call={call} lines={lines} cutoffs={cutoffs} onDone={done} onClose={() => setPanel('none')} />
+            {panel === 'cutoffs' && !frozen && mayEdit ? (
+              <CutoffEditor call={call} lines={lines} cutoffs={cutoffs} canSave={maySave} onDone={done} onClose={() => setPanel('none')} />
             ) : (
               <table className="gecko-table gecko-table-compact">
                 <thead>

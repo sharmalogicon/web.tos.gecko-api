@@ -25,6 +25,7 @@ import { Modal } from '@/components/ui/Modal';
 import { useToast } from '@/components/ui/Toast';
 import { useApi } from '@/lib/api/use-api';
 import { useSession } from '@/lib/auth/session';
+import { RIGHTS } from '@/lib/auth/rights';
 import { ApiError, problemOf } from '@/lib/api/problem';
 import { amount } from '@/lib/api/charges';
 import { formatContainerNo } from '@/lib/api/tos';
@@ -43,7 +44,7 @@ export default function CashBillPage() {
   const id = (() => { try { return decodeURIComponent(params.id); } catch { return params.id; } })();
 
   const { data, error, loading, reload } = useApi<Receipt>(id ? receiptPath(id) : null);
-  const { user } = useSession();
+  const { canAt } = useSession();
   const { toast } = useToast();
   const [voiding, setVoiding] = useState(false);
   /** The split dialog, and the mode it opens on: the Split buttons each open their own. */
@@ -57,8 +58,11 @@ export default function CashBillPage() {
   const [auditKey, setAuditKey] = useState(0);
   const touchedAudit = () => setAuditKey(k => k + 1);
 
-  const mayVoid = (user?.permissions ?? []).includes('revenue.receipt.void');
-  const mayCollect = (user?.permissions ?? []).includes('revenue.cash.collect');
+  // One right per button (src/lib/auth/rights.ts), asked at the receipt's own depot.
+  const at = data?.branchId ?? null;
+  const mayVoid = canAt(RIGHTS.receipt.void, at);
+  /** Receipt, coupon and cash-invoice print. */
+  const mayPrint = canAt(RIGHTS.receipt.print, at);
 
   const printCashInvoice = async () => {
     if (!r) return;
@@ -74,9 +78,8 @@ export default function CashBillPage() {
       setCashInvoice(false);
     }
   };
-  // Changing who a receipt is made out to re-points a tax document, so it is
-  // the same right as voiding one.
-  const maySplit = mayVoid;
+  /** Split / change payer: its own right since 2026-12-26 (was the void right). */
+  const maySplit = canAt(RIGHTS.receipt.split, at);
   const r = data;
   const voided = r?.status === 'VOIDED';
   const m = (v: number) => amount(v, r?.currencyCode ?? 'THB');
@@ -106,7 +109,7 @@ export default function CashBillPage() {
           </div>
         </div>
         <div className="gecko-toolbar gecko-no-print">
-          {r && (
+          {r && mayPrint && (
             <button className="gecko-btn gecko-btn-outline gecko-btn-sm"
               onClick={() => void downloadReceiptPdf(r.receiptId, r.receiptNo).then(touchedAudit, () => undefined)}>
               <Icon name="print" size={14} /> Receipt PDF
@@ -114,7 +117,7 @@ export default function CashBillPage() {
           )}
           {/* The cash-invoice overlay for the depot's pre-printed stationery.
               Needs revenue.cash.collect, so it is not offered without it. */}
-          {r && mayCollect && (
+          {r && mayPrint && (
             <button className="gecko-btn gecko-btn-outline gecko-btn-sm" disabled={cashInvoice}
               onClick={() => void printCashInvoice()}>
               {cashInvoice
@@ -396,7 +399,7 @@ export default function CashBillPage() {
               // split to send one part by e-mail, and three tabs nobody asked
               // for is its own kind of wrong. A toast carrying an action lives
               // four times as long, so there is time to take it.
-                action: {
+                action: !mayPrint ? undefined : {
                   label: `Print all ${made.length}`,
                   onClick: () => {
                     void (async () => {

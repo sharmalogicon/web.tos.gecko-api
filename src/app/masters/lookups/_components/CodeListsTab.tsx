@@ -1,9 +1,9 @@
 "use client";
 import React, { useState } from 'react';
 import { useApi } from '@/lib/api/use-api';
-import { useSession } from '@/lib/auth/session';
+import { RIGHTS } from '@/lib/auth/rights';
 import { CODE_LISTS_PATH, codePath, deleteCodeValue, saveCodeValue, type CodeListCategory, type CodeListValue } from '@/lib/api/lookups';
-import { EditableTable } from './EditableTable';
+import { EditableTable, useTableRights } from './EditableTable';
 
 /** Where a value comes from: the platform's list, the tenant's change to it, or the tenant alone. */
 function Source({ v }: { v: CodeListValue }) {
@@ -19,8 +19,8 @@ function Source({ v }: { v: CodeListValue }) {
  * values; an open one does.
  */
 export function CodeListsTab() {
-  const { can } = useSession();
-  const canManage = can('mdm.config.manage');
+  // Code lists: a new value needs .create + .save, changing one .edit + .save.
+  const rights = useTableRights(RIGHTS.reference);
   const { data: categories, error: categoriesError } = useApi<CodeListCategory[]>(CODE_LISTS_PATH);
   const [picked, setPicked] = useState<string>('');
   const category = picked || categories?.[0]?.categoryCode || '';
@@ -46,7 +46,7 @@ export function CodeListsTab() {
         categoryCode: category, code: '', descriptionEn: '', descriptionLocal: null, isoCode: null,
         sortOrder: 100, isActive: true, isTenantDefined: true, rowVersion: null,
       }) : undefined}
-      canManage={canManage}
+      rights={rights}
       noun="Value"
       searchText={v => `${v.code} ${v.descriptionEn} ${v.descriptionLocal ?? ''}`}
       onSave={async draft => { await saveCodeValue({ ...draft, categoryCode: category }); reload(); }}

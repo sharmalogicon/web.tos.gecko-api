@@ -12,11 +12,12 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { ApiError } from '@/lib/api/problem';
 import { useApi } from '@/lib/api/use-api';
 import {
-  MANAGE_ROLES, deleteRole, groupPermissions, resetRoleRights, rightsEditable, rolePath, saveRole, saveRolePermissions,
+  VIEW_ROLES, deleteRole, groupPermissions, resetRoleRights, rightsEditable, rolePath, saveRole, saveRolePermissions,
   useAdminRights, usePermissions, useRoles,
   type RoleDetail,
 } from '@/lib/api/admin-users';
 import { useSession } from '@/lib/auth/session';
+import { READ_ONLY_NOTE, RIGHTS } from '@/lib/auth/rights';
 import { CustomisedBadge } from '../_components/CustomisedBadge';
 import { RightsPanel, applySection, diffRights } from '../_components/RightsPanel';
 
@@ -55,7 +56,7 @@ export default function RoleDetailPage() {
     return (
       <div className="gecko-stack gecko-stack-lg">
         <EmptyState icon="lock" title="This is not yours to open"
-          description="Editing roles needs the “Create and assign roles” right." />
+          description="Opening roles needs the “Roles & Rights: View” right." />
       </div>
     );
   }
@@ -69,6 +70,9 @@ function RoleDetailView({ roleId }: { roleId: string }) {
   const { permissions, loading: loadingPerms } = usePermissions();
   const { reload: reloadRoles } = useRoles();
   const { user } = useSession();
+  /** One right per button: Edit rights (.edit) opens, Save (.save) stores, Reset (.reset), Delete (.delete). */
+  const { role: can } = useAdminRights();
+  const canChange = can.edit && can.save;
 
   const [live, setLive] = useState<RoleDetail | null>(null);
   const [failure, setFailure] = useState<ApiError | null>(null);
@@ -197,8 +201,9 @@ function RoleDetailView({ roleId }: { roleId: string }) {
     if (removed.length > 0) setPendingSave({ payload, removed, what, said });
     else void run(what, () => saveRolePermissions(roleId, payload), said);
   };
+  // Without View the screen does not open; without Edit / Save its rights cannot be changed back.
   const locksMeOut = (removed: string[]) =>
-    removed.includes(MANAGE_ROLES) && !!user?.roles.includes(shown.roleCode);
+    [VIEW_ROLES, RIGHTS.role.edit, RIGHTS.role.save].some(c => removed.includes(c)) && !!user?.roles.includes(shown.roleCode);
 
   return (
     <div className="gecko-stack gecko-stack-lg">
@@ -249,12 +254,12 @@ function RoleDetailView({ roleId }: { roleId: string }) {
         <div className="gecko-grid-2">
           <Field label="Name" required error={failure?.forField('displayName')}>
             <input className="gecko-input gecko-input-sm" value={name} maxLength={100}
-              disabled={busy === 'details'} onChange={e => setName(e.target.value)} />
+              disabled={!canChange || busy === 'details'} onChange={e => setName(e.target.value)} />
           </Field>
           <Field label="Active"
             helper={locked ? 'A built-in role is always available.' : 'An inactive role cannot be given to anybody new.'}>
             <label className={`gecko-check-row${active ? ' gecko-check-row-on' : ''}`}>
-              <input type="checkbox" checked={active} disabled={locked || busy === 'details'}
+              <input type="checkbox" checked={active} disabled={locked || !canChange || busy === 'details'}
                 onChange={e => setActive(e.target.checked)} />
               <span className="gecko-check-label">{active ? 'Available to assign' : 'Not assignable'}</span>
             </label>
@@ -262,9 +267,9 @@ function RoleDetailView({ roleId }: { roleId: string }) {
         </div>
         <Field label="Description">
           <input className="gecko-input gecko-input-sm" value={description} maxLength={400}
-            disabled={busy === 'details'} onChange={e => setDescription(e.target.value)} />
+            disabled={!canChange || busy === 'details'} onChange={e => setDescription(e.target.value)} />
         </Field>
-        <div className="gecko-row gecko-row-right">
+        {canChange && <div className="gecko-row gecko-row-right">
           <button className="gecko-btn gecko-btn-primary gecko-btn-sm"
             disabled={!detailsDirty || !name.trim() || busy === 'details'}
             onClick={() => void run('details', () => saveRole(roleId, {
@@ -274,7 +279,7 @@ function RoleDetailView({ roleId }: { roleId: string }) {
             }), 'Role saved')}>
             {busy === 'details' ? 'Saving…' : 'Save details'}
           </button>
-        </div>
+        </div>}
       </section>
 
       {/* ── What it may do ── */}
@@ -283,6 +288,12 @@ function RoleDetailView({ roleId }: { roleId: string }) {
           <div className="gecko-eyebrow gecko-flex-1">Rights</div>
           <div className="gecko-cell-meta">{picked.length} of {permissions.length} given</div>
         </div>
+
+        {!rightsLocked && can.edit && !can.save && (
+          <div className="gecko-cell-meta gecko-row gecko-role-note">
+            <Icon name="lock" size={12} /> {READ_ONLY_NOTE}
+          </div>
+        )}
 
         {rightsLocked && shown.rightsEditable === false && (
           <div className="gecko-cell-meta gecko-row gecko-role-note">
@@ -310,7 +321,7 @@ function RoleDetailView({ roleId }: { roleId: string }) {
                         {sectionOf(code) && <span className="gecko-cell-meta"> · {sectionOf(code)}</span>}
                         {' '}<span className="gecko-cell-meta gecko-text-mono">{code}</span>
                       </span>
-                      {!rightsLocked && (
+                      {!rightsLocked && canChange && (
                         <button type="button" className="gecko-btn gecko-btn-outline gecko-btn-sm"
                           disabled={busy !== null}
                           onClick={() => void run('grant',
@@ -331,7 +342,7 @@ function RoleDetailView({ roleId }: { roleId: string }) {
           loading={loadingPerms}
           picked={picked}
           saved={shown.permissions}
-          readOnly={rightsLocked}
+          readOnly={rightsLocked || !canChange}
           busy={busy !== null}
           hiddenCount={shown.hiddenPermissionCount}
           onChange={setPicked}
@@ -340,7 +351,7 @@ function RoleDetailView({ roleId }: { roleId: string }) {
           onSaveAll={() => saveRights(picked, 'rights', 'Rights saved')}
         />
 
-        {resettable && (
+        {resettable && can.reset && (
           <div className="gecko-row">
             <button className="gecko-btn gecko-btn-outline gecko-btn-sm"
               disabled={!resetUseful || busy !== null}
@@ -354,7 +365,7 @@ function RoleDetailView({ roleId }: { roleId: string }) {
 
       {/* A role somebody holds cannot be deleted — the API refuses it, and so
           does the button, which says which of the two it is waiting on. */}
-      {!locked && (
+      {!locked && can.delete && (
         <div className="gecko-row gecko-row-right">
           <button className="gecko-btn gecko-btn-danger gecko-btn-sm"
             disabled={busy === 'delete'}
@@ -403,7 +414,7 @@ function RoleDetailView({ roleId }: { roleId: string }) {
           (pendingSave?.removed ?? []).map(nameOf).join(', ')}.`}
         confirmLabel="Remove and save"
         consequences={pendingSave && locksMeOut(pendingSave.removed)
-          ? ['You hold this role yourself: without “Create and assign roles” you will not be able to open this screen again.']
+          ? ['You hold this role yourself: without the Roles & Rights View, Edit or Save right you may not be able to open or change this screen again.']
           : undefined}
       />
     </div>

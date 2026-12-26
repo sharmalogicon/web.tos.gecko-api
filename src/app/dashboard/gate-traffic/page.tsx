@@ -10,6 +10,8 @@ import {
   type HourBucket, type RecentMove,
 } from '@/lib/api/dashboard';
 import { ApiError } from '@/lib/api/problem';
+import { RIGHTS } from '@/lib/auth/rights';
+import { ScreenAccessBlock, useScreenAccess } from '@/components/yard/ScreenAccess';
 
 /**
  * GATE & TRAFFIC — live against /api/tos/dashboard/gate-traffic.
@@ -119,7 +121,9 @@ function ActivityTable({ moves }: { moves: RecentMove[] }) {
 
 export default function GateTrafficDashboardPage() {
   const { branch, loading: facilityLoading } = useFacility();
-  const { data, error, loading, reload } = useGateTrafficDashboard(branch?.branchId ?? null);
+  /** The dashboard's own view right (screen only: the API does not check it). */
+  const access = useScreenAccess(RIGHTS.dashboardView);
+  const { data, error, loading, reload } = useGateTrafficDashboard(access === 'yes' ? branch?.branchId ?? null : null);
 
   const busy = loading || facilityLoading;
   const noDepot = !facilityLoading && !branch;
@@ -127,6 +131,8 @@ export default function GateTrafficDashboardPage() {
   const trucksChange = deltaPct(k?.trucksIn.today ?? null, k?.trucksIn.previousDay ?? null);
   const turnChange = deltaPct(k?.avgTurnMinutes.today ?? null, k?.avgTurnMinutes.previousDay ?? null);
   const quiet = data && data.hourly.every(h => h.moves === 0);
+
+  if (access !== 'yes') return <ScreenAccessBlock state={access} screen="Gate & Traffic" />;
 
   return (
     <div className="gecko-stack gecko-dash-page">

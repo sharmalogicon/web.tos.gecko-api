@@ -1,9 +1,9 @@
 "use client";
 import React, { useState } from 'react';
-import { useSession } from '@/lib/auth/session';
+import { RIGHTS } from '@/lib/auth/rights';
 import { useServerList } from '@/lib/api/use-server-list';
 import { COMMODITIES_PATH, IMDG_CLASSES, PACKING_GROUPS, deleteCoded, saveCoded, type Commodity } from '@/lib/api/logistics';
-import { EditableTable } from '../lookups/_components/EditableTable';
+import { EditableTable, useTableRights } from '../lookups/_components/EditableTable';
 
 /**
  * LIVE against gecko_master logistics.commodity — what a booking carries, and
@@ -15,7 +15,7 @@ import { EditableTable } from '../lookups/_components/EditableTable';
  * The mock's HS chapter tree and "DG-flagged" counts were fixtures and are gone.
  */
 export default function CommoditiesPage() {
-  const { can } = useSession();
+  const rights = useTableRights(RIGHTS.commodity);
   const [dg, setDg] = useState('');
   const [includeInactive, setIncludeInactive] = useState(false);
   const list = useServerList<Commodity>(COMMODITIES_PATH, { isDangerous: dg || undefined, includeInactive }, 'commodities');
@@ -55,7 +55,7 @@ export default function CommoditiesPage() {
           commodityCode: '', hsCode: null, descriptionEn: '', descriptionLocal: null, isDangerous: false, imdgClassCode: null,
           unNumber: null, packingGroup: null, isTemperatureControlled: false, defaultMinTempC: null, defaultMaxTempC: null, isActive: true,
         })}
-        canManage={can('mdm.logistics.manage')}
+        rights={rights}
         noun="Commodity"
         searchText={c => `${c.commodityCode} ${c.hsCode ?? ''} ${c.descriptionEn}`}
         search={list.search}

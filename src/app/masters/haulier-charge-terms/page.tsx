@@ -1,9 +1,9 @@
 "use client";
 import React, { useState } from 'react';
 import { useApi, useApiList } from '@/lib/api/use-api';
-import { useSession } from '@/lib/auth/session';
+import { RIGHTS } from '@/lib/auth/rights';
 import { apiSend } from '@/lib/api/client';
-import { EditableTable } from '../lookups/_components/EditableTable';
+import { EditableTable, useTableRights } from '../lookups/_components/EditableTable';
 import { PartyPicker } from '@/components/ui/PartyPicker';
 
 /**
@@ -38,7 +38,7 @@ interface ChargeCodeRow { chargeCode: string; descriptionEn: string }
 const PATH = '/api/master/haulier-charge-terms';
 
 export default function HaulierChargeTermsPage() {
-  const { can } = useSession();
+  const rights = useTableRights(RIGHTS.haulierTerm);
   const [haulier, setHaulier] = useState('');
   const [orderType, setOrderType] = useState('');
 
@@ -91,7 +91,7 @@ export default function HaulierChargeTermsPage() {
           haulierCode: haulier, orderTypeCode: orderType,
           movementCode: '', chargeCode: '', paymentTermCode: 'CREDIT',
         })}
-        canManage={can('mdm.commercial.manage')}
+        rights={rights}
         noun="Term"
         searchText={t => `${t.haulierCode} ${t.haulierName ?? ''} ${t.orderTypeCode} ${t.movementCode} ${t.chargeCode}`}
         onSave={async (draft, original) => {

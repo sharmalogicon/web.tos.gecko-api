@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Icon } from '@/components/ui/Icon';
 import { useToast } from '@/components/ui/Toast';
 import { useSession } from '@/lib/auth/session';
+import { RIGHTS } from '@/lib/auth/rights';
 import { AccessPending } from '@/components/ui/AccessPending';
 import { ApiError } from '@/lib/api/problem';
 import { useCommercialVocabulary } from '@/lib/api/charge-codes';
@@ -37,8 +38,11 @@ interface Progress { code: string; rowVersion: string; stepsSaved: boolean }
 export default function NewOrderTypePage() {
   const router = useRouter();
   const { toast } = useToast();
-  const { user, permissionsReady } = useSession();
-  const canManage = user?.permissions.includes('mdm.commercial.manage') ?? false;
+  const { can, permissionsReady } = useSession();
+  // New = .create AND .save; the new order type's steps are sent with .rules
+  // (PUT …/movements) and its charges with .charges (PUT …/charges).
+  const canManage = can(RIGHTS.orderType.create) && can(RIGHTS.orderType.save) && can(RIGHTS.orderType.rules);
+  const canCharges = can(RIGHTS.orderType.charges);
   const { data: vocabulary, error: vocabularyError } = useOrderTypeVocabulary();
   const { data: commercial, error: commercialError } = useCommercialVocabulary();
 
@@ -103,7 +107,7 @@ export default function NewOrderTypePage() {
       <div className="gecko-stack gecko-stack-xl" style={PAGE}>
         {header}
         <div role="alert" className="gecko-alert gecko-alert-warning">
-          Creating order types needs the mdm.commercial.manage permission (Tenant owner or Accounts).
+          Creating order types needs the rights to create, save and set the steps of order types (mdm.order_type.create, .save and .rules).
         </div>
       </div>
     );
@@ -179,7 +183,7 @@ export default function NewOrderTypePage() {
           <div className="gecko-form-section-desc">Optional. Who pays and when — the price comes from the tariff.</div>
         </div>
         <ChargesTables rows={charges} onChange={rows => setCharges(rows)} stepCodes={stepCodes}
-          vocabulary={vocabulary} commercial={commercial} selectedStep={null} canManage={!saving}
+          vocabulary={vocabulary} commercial={commercial} selectedStep={null} canManage={!saving && canCharges}
           busy={saving} errors={chargeErrors} />
       </div>
 

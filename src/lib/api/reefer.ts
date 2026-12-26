@@ -10,10 +10,16 @@
 
 import { apiGet, apiSend } from './client';
 import type { Paged } from './use-api';
+import { RIGHTS } from '@/lib/auth/rights';
 
+/** One right per button (2026-12-26); the old `tos.reefer.manage` is no longer checked. */
 export const REEFER_PERMISSIONS = {
-  view: 'tos.reefer.view',
-  manage: 'tos.reefer.manage',
+  view: RIGHTS.reefer.view,
+  plugIn: RIGHTS.reefer.plugIn,
+  plugOut: RIGHTS.reefer.plugOut,
+  edit: RIGHTS.reefer.edit,
+  save: RIGHTS.reefer.save,
+  delete: RIGHTS.reefer.delete,
 } as const;
 
 export const REEFER_SESSIONS_PATH = '/api/tos/reefer/sessions';
@@ -47,7 +53,11 @@ export interface ReeferSession {
   /** Per started hour, for this session alone. */
   billableHours: number;
   isOpen: boolean;
-  /** The write endpoints' own branch rule: false means a write would be refused. */
+  /**
+   * The write endpoints' own branch rule: true when the caller holds ANY of
+   * plug out, edit or delete for this session. Not enough on its own for a
+   * button — each one also asks its own right (REEFER_PERMISSIONS).
+   */
   canManage: boolean;
   rowVersion: string;
 }

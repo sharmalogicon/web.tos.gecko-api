@@ -100,7 +100,9 @@ function termsRequest(f: PartyFormValue): Partial<SavePartyRequest> {
  * the currency: an empty one is not sent (the API defaults it on create and keeps
  * it on edit), because a customer without a currency cannot be invoiced.
  */
-export function requestFromForm(f: PartyFormValue, rowVersion?: string): SavePartyRequest {
+export function requestFromForm(f: PartyFormValue, rowVersion?: string,
+  /** `terms: false` — the user lacks mdm.customer.credit: the billing terms are not sent at all. */
+  opts: { terms?: boolean } = {}): SavePartyRequest {
   return {
     // The API requires nameEn; a customer keyed in Thai only carries its Thai
     // name there, so lists, pickers and documents still have a name to show.
@@ -126,7 +128,7 @@ export function requestFromForm(f: PartyFormValue, rowVersion?: string): SavePar
       ? Number(f.longStandingDays) : undefined,
     roles: f.roles,
     isActive: f.isActive,
-    ...termsRequest(f),
+    ...(opts.terms === false ? {} : termsRequest(f)),
     rowVersion,
   };
 }
@@ -216,7 +218,7 @@ function SectionHead({ children }: { children: React.ReactNode }) {
  * `showErrors` switches on the local checks after the first submit attempt;
  * `apiError` carries the server's field errors (400) on top.
  */
-export function PartyForm({ value, original, onChange, showErrors, apiError, mode }: {
+export function PartyForm({ value, original, onChange, showErrors, apiError, mode, canCredit = true }: {
   value: PartyFormValue;
   /** The stored values, on edit. */
   original?: PartyFormValue | null;
@@ -224,6 +226,8 @@ export function PartyForm({ value, original, onChange, showErrors, apiError, mod
   showErrors: boolean;
   apiError: ApiError | null;
   mode: 'create' | 'edit';
+  /** mdm.customer.credit: without it payment term, credit, tier and withholding tax are read-only. */
+  canCredit?: boolean;
 }) {
   const local = showErrors ? localErrors(value, original) : {};
   const err = (name: string) => local[name] ?? apiError?.forField(name);
@@ -317,7 +321,7 @@ export function PartyForm({ value, original, onChange, showErrors, apiError, mod
       </div>
 
       {mode === 'edit' && value.roles.includes('CUSTOMER') && (
-        <CustomerTermsSection value={value} set={set} err={err} />
+        <CustomerTermsSection value={value} set={set} err={err} canCredit={canCredit} />
       )}
 
       <div>
@@ -348,21 +352,26 @@ export function PartyForm({ value, original, onChange, showErrors, apiError, mod
  * CUSTOMER BILLING TERMS — the customer role's payment term, credit and tax
  * settings. Read-only (with a note) when the API does not serve them yet.
  */
-function CustomerTermsSection({ value, set, err }: {
+function CustomerTermsSection({ value, set, err, canCredit }: {
   value: PartyFormValue;
   set: (patch: Partial<PartyFormValue>) => void;
   err: (name: string) => string | undefined;
+  canCredit: boolean;
 }) {
   const { data: vocabulary } = useCommercialVocabulary();
   const wht = (vocabulary?.taxCodes ?? []).filter(t => t.taxType === 'WITHHOLDING');
-  const off = !value.termsServed;
+  const off = !value.termsServed || !canCredit;
   const cls = (name: string, extra = '') => `gecko-input${extra}${err(name) ? ' gecko-input-error' : ''}`;
   return (
     <div>
       <SectionHead>Customer billing terms</SectionHead>
-      {off && (
+      {!value.termsServed ? (
         <div className="gecko-cell-meta gecko-party-terms-note">
           The API does not return this customer&apos;s billing terms yet, so they cannot be changed here.
+        </div>
+      ) : !canCredit && (
+        <div className="gecko-cell-meta gecko-party-terms-note">
+          Changing payment term, credit, tier or withholding tax needs the customer credit right (mdm.customer.credit).
         </div>
       )}
       <div className="gecko-party-terms-grid">

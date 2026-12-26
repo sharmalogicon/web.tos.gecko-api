@@ -35,7 +35,7 @@ const distinct = (rows: YardStockPool[], pick: (p: YardStockPool) => string | nu
   Array.from(new Set(rows.map(pick).filter((v): v is string => !!v))).sort();
 
 export default function EquipmentPoolPage() {
-  const { can, branchesFor } = useSession();
+  const { can, branchesFor, permissionsReady } = useSession();
   const [branchId, setBranchId] = useState('');
   const [load, setLoad] = useState<StockLoad>('EMPTY');
   const [filters, setFilters] = useState<Record<string, string>>(EMPTY_FILTERS);
@@ -44,7 +44,12 @@ export default function EquipmentPoolPage() {
   const { data: branchRows } = useApiList<Branch>('/api/branches?pageSize=100');
   const mine = new Set(branchesFor(YARD_STOCK_PERMISSIONS.view));
   const depots = (branchRows ?? []).filter(b => mine.size === 0 || mine.has(b.branchId));
-  const mayView = can(YARD_STOCK_PERMISSIONS.view) || mine.size > 0;
+  // The screen's own view right (screen only) as well as the API's read right.
+  const mayScreen = can(YARD_STOCK_PERMISSIONS.screen);
+  const mayView = mayScreen && (can(YARD_STOCK_PERMISSIONS.view) || mine.size > 0);
+  /** Known NOT to hold it — never merely "the sign-in is still loading". */
+  const denied = permissionsReady && !mayView;
+  const mayExport = can(YARD_STOCK_PERMISSIONS.export);
 
   const stock = useApi<YardStock>(mayView ? yardStockPath({ branchId, fullEmpty: load }) : null);
   const pools = useMemo(() => stock.data?.pools ?? [], [stock.data]);
@@ -148,14 +153,25 @@ export default function EquipmentPoolPage() {
               </button>
             ))}
           </div>
-          <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={exportCsv} disabled={filtered.length === 0}>
-            <Icon name="download" size={13} /> Export
-          </button>
+          {mayExport && (
+            <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={exportCsv} disabled={filtered.length === 0}>
+              <Icon name="download" size={13} /> Export
+            </button>
+          )}
           <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={stock.reload}>
             <Icon name="refreshCcw" size={13} /> Refresh
           </button>
         </div>
       </div>
+
+      {denied && (
+        <div role="status" className="gecko-alert gecko-alert-warning">
+          <Icon name="lock" size={16} />
+          <span>{mayScreen
+            ? 'Reading the yard stock needs the gate-view permission at a depot.'
+            : 'You do not have access to the Equipment Pool.'}</span>
+        </div>
+      )}
 
       <ErrorBanner error={error} />
 

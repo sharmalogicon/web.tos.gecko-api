@@ -10,7 +10,9 @@ import { useFacility } from '@/lib/api/facility';
 import { useSession } from '@/lib/auth/session';
 import { formatContainerNo } from '@/lib/api/tos';
 import { normaliseContainerNo } from '@/lib/api/container-story';
-import { GATE_OVERRIDE, YARD_MANAGE, canOverrideRefusal, useYardSettings } from '@/lib/api/yard-map';
+import { GATE_OVERRIDE, canOverrideRefusal, useYardSettings } from '@/lib/api/yard-map';
+import { RIGHTS } from '@/lib/auth/rights';
+import { ScreenAccessBlock, useScreenAccess } from '@/components/yard/ScreenAccess';
 import { MACHINE_KINDS } from '@/lib/api/yard-work';
 import {
   MACHINE_PREFERENCE_KEY, cancelYardJob, finishYardJob, jobTypeLabel, startYardJob, useYardEquipment, useYardJobs,
@@ -43,8 +45,10 @@ import { ErrorBanner } from '@/components/ui/ErrorBanner';
  * confirms a job for a box they did not touch is the one way this list can lie
  * about the yard, so the scan is not a formality and cannot be skipped.
  *
- * EVERY ACTION NEEDS `tos.yard.manage` AT THE DEPOT. Someone without it reads
- * the list and sees no buttons — not buttons that answer 403.
+ * ONE RIGHT PER BUTTON, AT THE DEPOT: Take / Done `tos.yard.job.work`, Cancel
+ * `tos.yard.job.cancel`, Order work `tos.yard.job.create`; the screen itself
+ * `tos.yard.job.view` (screen only). Someone without a right sees no button —
+ * not a button that answers 403.
  */
 
 type Tab = 'todo' | 'done' | 'cancelled';
@@ -74,7 +78,10 @@ export default function YardJobsPage() {
   const { canAt } = useSession();
   const { toast } = useToast();
   const branchId = branch?.branchId ?? null;
-  const canWork = canAt(YARD_MANAGE, branchId);
+  const access = useScreenAccess(RIGHTS.yard.jobView, branchId);
+  const canWork = canAt(RIGHTS.yard.jobWork, branchId);
+  const canCancel = canAt(RIGHTS.yard.jobCancel, branchId);
+  const canOrder = canAt(RIGHTS.yard.jobCreate, branchId);
 
   /**
    * THE MACHINE THIS DEVICE DRIVES.
@@ -101,7 +108,7 @@ export default function YardJobsPage() {
   const [busy, setBusy] = useState<string | null>(null);
 
   const status = TABS.find(t => t.id === tab)!.status;
-  const jobs = useYardJobs(mapEnabled && branchId
+  const jobs = useYardJobs(mapEnabled && branchId && access === 'yes'
     ? { branchId, status, mine: tab === 'todo' ? mine : undefined, limit: 200 }
     : null);
 
@@ -148,6 +155,7 @@ export default function YardJobsPage() {
     return <div className="gecko-empty-card gecko-yard-loading">Checking what this depot records…</div>;
   }
   if (!mapEnabled) return <YardMapOff where={branch?.displayName} denied={denied} />;
+  if (access !== 'yes') return <ScreenAccessBlock state={access} screen="Yard jobs" />;
 
   return (
     <div className="gecko-stack gecko-jobs">
@@ -212,6 +220,7 @@ export default function YardJobsPage() {
             key={job.yardJobId}
             job={job}
             canWork={canWork}
+            canCancel={canCancel}
             busy={busy === job.yardJobId}
             jobs={rows}
             onTake={() => void take(job)}
@@ -222,7 +231,7 @@ export default function YardJobsPage() {
       </div>
 
       {/* The planner's button. Low right, where a thumb is. */}
-      {canWork && (
+      {canOrder && (
         <button className="gecko-btn gecko-btn-primary gecko-jobs-fab" onClick={() => setOrdering(true)}>
           <Icon name="plus" size={18} /> Order work
         </button>

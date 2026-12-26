@@ -9,7 +9,9 @@ import { useFacility } from '@/lib/api/facility';
 import { useSession } from '@/lib/auth/session';
 import { formatContainerNo } from '@/lib/api/tos';
 import { formatDateTime } from '@/lib/format';
-import { YARD_MANAGE, useYardSettings } from '@/lib/api/yard-map';
+import { useYardSettings } from '@/lib/api/yard-map';
+import { RIGHTS } from '@/lib/auth/rights';
+import { ScreenAccessBlock, useScreenAccess } from '@/components/yard/ScreenAccess';
 import {
   departureSourceLabel, dueLabel, orderPrestage, orderYardJob, usePrestage, type PrestageItem,
 } from '@/lib/api/yard-work';
@@ -36,7 +38,8 @@ import { ErrorBanner } from '@/components/ui/ErrorBanner';
  * otherwise 4, and a dig is a rank sooner than its pull. One row at a time goes
  * through the same job endpoint as everything else.
  *
- * It needs `tos.yard.manage` to order anything, and reads with `tos.gate.view`.
+ * Ordering anything needs `tos.yard.job.create` at the depot; the screen itself
+ * `tos.yard.job.view` (screen only), and the API reads with `tos.gate.view`.
  */
 
 const WINDOWS: { hours: number; label: string }[] = [
@@ -53,10 +56,12 @@ export default function PrestagePage() {
   const { toast } = useToast();
 
   const branchId = branch?.branchId ?? null;
-  const canWork = canAt(YARD_MANAGE, branchId);
+  const access = useScreenAccess(RIGHTS.yard.jobView, branchId);
+  /** Order pre-staging: one pull, or the lot. */
+  const canWork = canAt(RIGHTS.yard.jobCreate, branchId);
   const [hours, setHours] = useState(12);
   const [ordering, setOrdering] = useState<string | null>(null);
-  const prestage = usePrestage(mapEnabled ? branchId : null, hours);
+  const prestage = usePrestage(mapEnabled && access === 'yes' ? branchId : null, hours);
 
   const data = prestage.data?.hours === hours ? prestage.data : null;
   const items = data?.items ?? [];
@@ -116,6 +121,7 @@ export default function PrestagePage() {
     return <div className="gecko-empty-card gecko-yard-loading">Checking what this depot records…</div>;
   }
   if (!mapEnabled) return <YardMapOff where={branch?.displayName} denied={denied} />;
+  if (access !== 'yes') return <ScreenAccessBlock state={access} screen="Pre-staging" />;
 
   const overdue = items.filter(i => i.hoursToGo < 0).length;
   const withoutPull = items.filter(i => !i.liveJobs.includes('PULL')).length;

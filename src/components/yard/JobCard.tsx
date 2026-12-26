@@ -28,9 +28,12 @@ function age(since: string): string {
   return h < 48 ? `${h} h` : `${Math.round(h / 24)} d`;
 }
 
-export function JobCard({ job, canWork, busy, jobs, onTake, onDone, onCancel }: {
+export function JobCard({ job, canWork, canCancel, busy, jobs, onTake, onDone, onCancel }: {
   job: YardJob;
+  /** `tos.yard.job.work` at the depot: Take and Done. */
   canWork: boolean;
+  /** `tos.yard.job.cancel` at the depot: Cancel. */
+  canCancel: boolean;
   busy: boolean;
   /** The list, so a dig can point at the pull it clears. */
   jobs: YardJob[];
@@ -105,19 +108,23 @@ export function JobCard({ job, canWork, busy, jobs, onTake, onDone, onCancel }: 
         </div>
       )}
 
-      {canWork && live && (
+      {(canWork || canCancel) && live && (
         <div className="gecko-row gecko-row-wrap gecko-job-actions">
-          {job.status === 'OPEN' && (
+          {canWork && job.status === 'OPEN' && (
             <button className="gecko-btn gecko-btn-outline gecko-job-btn" disabled={busy} onClick={onTake}>
               <Icon name="check" size={16} /> {busy ? 'Taking…' : 'Take'}
             </button>
           )}
-          <button className="gecko-btn gecko-btn-primary gecko-job-btn" onClick={onDone}>
-            <Icon name="save" size={16} /> Done
-          </button>
-          <button className="gecko-btn gecko-btn-ghost gecko-job-btn gecko-btn-danger-text" onClick={onCancel}>
-            Cancel
-          </button>
+          {canWork && (
+            <button className="gecko-btn gecko-btn-primary gecko-job-btn" onClick={onDone}>
+              <Icon name="save" size={16} /> Done
+            </button>
+          )}
+          {canCancel && (
+            <button className="gecko-btn gecko-btn-ghost gecko-job-btn gecko-btn-danger-text" onClick={onCancel}>
+              Cancel
+            </button>
+          )}
         </div>
       )}
     </section>

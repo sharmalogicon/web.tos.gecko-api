@@ -9,6 +9,9 @@ import { SplitReceiptModal } from '@/app/billing/_components/SplitReceiptModal';
 import { printReceiptParts, printReceiptsTogether, printedPartsToast } from '@/lib/api/receipts';
 import type { TripSaveResult } from '@/lib/api/gate-trips';
 import { AuditLogSection } from '@/components/audit/AuditLogSection';
+import { useFacility } from '@/lib/api/facility';
+import { useSession } from '@/lib/auth/session';
+import { RIGHTS } from '@/lib/auth/rights';
 
 /**
  * What the Save made of the truck.
@@ -27,6 +30,12 @@ import { AuditLogSection } from '@/components/audit/AuditLogSection';
  */
 export function SavedTripPanel({ result }: { result: TripSaveResult }) {
   const { toast } = useToast();
+  const { canAt } = useSession();
+  const branchId = useFacility().branch?.branchId ?? '';
+  /** One right per button (owner 2026-12-26). */
+  const mayPrintGate = canAt(RIGHTS.gate.print, branchId);
+  const mayPrintReceipt = canAt(RIGHTS.receipt.print, branchId);
+  const maySplit = canAt(RIGHTS.receipt.split, branchId);
   const [splitting, setSplitting] = useState(false);
   /**
    * THE PARTS A SPLIT MADE, once one has been done from this panel.
@@ -141,7 +150,7 @@ export function SavedTripPanel({ result }: { result: TripSaveResult }) {
           </div>
         </div>
         <div className="gecko-row gecko-gap-2 gecko-flex-wrap">
-          {result.receipt && (
+          {result.receipt && mayPrintReceipt && (
             <button className="gecko-btn gecko-btn-outline gecko-btn-sm" disabled={printing !== null}
               onClick={() => void printParts('receipt')}
               title={split ? `One tax invoice per part: ${partList.map(x => x.receiptNo).join(', ')}` : undefined}>
@@ -154,7 +163,7 @@ export function SavedTripPanel({ result }: { result: TripSaveResult }) {
           {/* One cash bill per receipt, listing every box and charge on it —
               no longer a slip per box, so the label says what it is. After a
               split that is one per PART, and the count says so. */}
-          {(result.receipt?.couponPdfUrl || split) && (
+          {(result.receipt?.couponPdfUrl || split) && mayPrintReceipt && (
             <button className="gecko-btn gecko-btn-outline gecko-btn-sm" disabled={printing !== null}
               onClick={() => void printParts('coupon')}
               title={split ? `One cash bill per part: ${partList.map(x => x.receiptNo).join(', ')}` : undefined}>
@@ -164,7 +173,7 @@ export function SavedTripPanel({ result }: { result: TripSaveResult }) {
               {split ? `Coupons (cash bill) ×${partList.length}` : 'Coupon (cash bill)'}
             </button>
           )}
-          {result.truckInPdfUrl && (
+          {result.truckInPdfUrl && mayPrintGate && (
             <button className="gecko-btn gecko-btn-outline gecko-btn-sm" disabled={printing !== null}
               onClick={() => void print('truck-in', result.truckInPdfUrl!, `${result.visitNo ?? 'truck'}-truck-in.pdf`, 'Truck-in form')}>
               {printing === 'truck-in'
@@ -176,7 +185,7 @@ export function SavedTripPanel({ result }: { result: TripSaveResult }) {
           {/* A receipt just taken at the gate is by definition a GATE receipt of
               today, so the API's three conditions hold and the dialog does not
               need to be guarded here — it checks again, and so does the server. */}
-          {result.receipt && (
+          {result.receipt && maySplit && (
             <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={() => setSplitting(true)}
               title="Share the charges between payers, or change who the whole receipt is made out to">
               <Icon name="transferH" size={13} /> Split / change payer
@@ -188,7 +197,7 @@ export function SavedTripPanel({ result }: { result: TripSaveResult }) {
       {/* ONE LINK PER PART, so a single one can be reprinted — which is what a
           clerk needs when the browser blocked the second tab and only part one
           came out. Only after a real split; one receipt has its own button. */}
-      {split && (
+      {split && mayPrintReceipt && (
         <div className="gecko-print-note gecko-print-note-left">
           {partList.map(part => (
             <button key={part.receiptId} className="gecko-link gecko-link-button gecko-coupon-reprint"
@@ -220,7 +229,7 @@ export function SavedTripPanel({ result }: { result: TripSaveResult }) {
               <Link href={`/gate/eir-in/${r.gateTransactionId}`} className="gecko-link gecko-text-mono">{r.eirNo}</Link>
             )}
             {r.couponRef && <span className="gecko-cell-meta gecko-text-mono">{r.couponRef}</span>}
-            {r.eirPdfUrl && (
+            {r.eirPdfUrl && mayPrintGate && (
               <button className="gecko-link gecko-link-button" disabled={printing !== null}
                 onClick={() => void print(`eir-${r.index}`, r.eirPdfUrl!, `${r.eirNo ?? 'eir'}.pdf`, 'EIR')}>
                 {printing === `eir-${r.index}` ? 'Preparing…' : 'Print EIR (pre-printed form)'}

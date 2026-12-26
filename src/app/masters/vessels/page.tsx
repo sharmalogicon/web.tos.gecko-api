@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Icon } from '@/components/ui/Icon';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { useSession } from '@/lib/auth/session';
+import { RIGHTS } from '@/lib/auth/rights';
 import { useServerList } from '@/lib/api/use-server-list';
 import { VESSELS_PATH, VESSEL_TYPES, type Vessel } from '@/lib/api/logistics';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
@@ -34,7 +35,7 @@ export default function VesselsPage() {
         </div>
         <div className="gecko-toolbar">
           <Link href="/masters/vessels/schedule" className="gecko-btn gecko-btn-outline gecko-btn-sm"><Icon name="calendar" size={16} /> Vessel schedule</Link>
-          {can('mdm.logistics.manage') && (
+          {can(RIGHTS.vessel.create) && can(RIGHTS.vessel.save) && (
             <Link href="/masters/vessels/new" className="gecko-btn gecko-btn-primary gecko-btn-sm"><Icon name="plus" size={16} /> New vessel</Link>
           )}
         </div>

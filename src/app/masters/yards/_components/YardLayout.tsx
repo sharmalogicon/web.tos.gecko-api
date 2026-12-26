@@ -9,7 +9,7 @@ import { ApiError } from '@/lib/api/problem';
 import { BLOCK_TYPES, generateYardSlots } from '@/lib/api/yard-map';
 import { typeLabel } from '@/components/yard/block-style';
 import type { Yard } from '@/lib/api/yards';
-import { EditableTable } from '../../lookups/_components/EditableTable';
+import { EditableTable, type TableRights } from '../../lookups/_components/EditableTable';
 
 interface Block {
   yardBlockId?: string;
@@ -57,7 +57,7 @@ const TYPES = BLOCK_TYPES.map(v => ({ value: v, label: typeLabel(v) }));
  * — KORAKIT locates boxes at yard level and has no blocks at all. Slots are a
  * count and a button: row × bay × tier is generated, never typed.
  */
-export function YardLayout({ yards, canManage }: { yards: Yard[]; canManage: boolean }) {
+export function YardLayout({ yards, rights }: { yards: Yard[]; rights: TableRights }) {
   const { toast } = useToast();
   const [yardPicked, setYardPicked] = useState('');
   const yardId = yardPicked || yards[0]?.yardId || '';
@@ -117,7 +117,7 @@ export function YardLayout({ yards, canManage }: { yards: Yard[]; canManage: boo
           error={blocks.error}
           rowKey={b => b.yardBlockId ?? b.blockCode}
           blank={() => ({ blockCode: '', blockType: null, maxRows: null, maxBays: null, maxTiers: null, allocatedToPartyCode: null, allocatedSizeFt: null, isReeferBlock: false, isDgBlock: false, isOogBlock: false, displayColorHex: null, isActive: true })}
-          canManage={canManage}
+          rights={rights}
           noun="Block"
           searchText={b => b.blockCode}
           onSave={async draft => {
@@ -129,7 +129,8 @@ export function YardLayout({ yards, canManage }: { yards: Yard[]; canManage: boo
           }}
           onDelete={async b => { await apiSend('DELETE', withVersion(`/api/master/yard-blocks/${b.yardBlockId}`, b.rowVersion!)); blocks.reload(); }}
           cannotDelete={b => ((b.rowCount ?? 0) > 0 || (b.slotCount ?? 0) > 0 ? 'Delete its rows first' : null)}
-          rowActions={b => (
+          // Generating slots is "new block, row, slots": mdm.yard.create.
+          rowActions={b => rights.create && (
             <button
               className="gecko-btn gecko-btn-ghost gecko-btn-sm"
               disabled={b.maxBays === null || b.maxTiers === null || !b.isActive}
@@ -174,7 +175,7 @@ export function YardLayout({ yards, canManage }: { yards: Yard[]; canManage: boo
             error={rows.error}
             rowKey={r => r.yardRowId ?? r.rowLabel}
             blank={() => ({ rowLabel: '', descriptionEn: null, isReeferRow: false, isOogRow: false, reeferPlugCount: null, isBlocked: false, isActive: true })}
-            canManage={canManage}
+            rights={rights}
             noun="Row"
             searchText={r => `${r.rowLabel} ${r.descriptionEn ?? ''}`}
             onSave={async draft => {

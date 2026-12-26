@@ -9,6 +9,7 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Modal } from '@/components/ui/Modal';
 import { useApi } from '@/lib/api/use-api';
 import { useSession } from '@/lib/auth/session';
+import { READ_ONLY_NOTE, RIGHTS } from '@/lib/auth/rights';
 import { ApiError } from '@/lib/api/problem';
 import { CREDIT_RULE_HINT, customerTermsOf, deleteParty, duplicateCodesOf, partyPath, updateParty, type PartyDetail } from '@/lib/api/parties';
 import { amount } from '@/lib/api/charges';
@@ -39,12 +40,17 @@ export default function CustomerDetailPage() {
     try { return decodeURIComponent(params.id); } catch { return params.id; }
   })();
   const { data: party, error, loading, reload } = useApi<PartyDetail>(partyPath(code));
-  const { user } = useSession();
+  const { can } = useSession();
   const { toast } = useToast();
   const router = useRouter();
 
-  // PUT needs the tenant-wide mdm.party.manage (prm); a branch grant is not enough.
-  const canEdit = user?.permissions.includes('mdm.party.manage') ?? false;
+  // One right per button: Edit opens on .edit, its Save needs .save; Delete is
+  // .delete; contacts are mdm.customer.contact; billing terms mdm.customer.credit.
+  const canEdit = can(RIGHTS.customer.edit);
+  const canSave = can(RIGHTS.customer.save);
+  const canDelete = can(RIGHTS.customer.delete);
+  const canCredit = can(RIGHTS.customer.credit);
+  const canContact = can(RIGHTS.customer.contact);
 
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState<PartyFormValue | null>(null);
@@ -84,7 +90,7 @@ export default function CustomerDetailPage() {
     setSaving(true);
     setSaveError(null);
     try {
-      const saved = await updateParty(party.partyCode, requestFromForm(form, party.rowVersion));
+      const saved = await updateParty(party.partyCode, requestFromForm(form, party.rowVersion, { terms: canCredit }));
       toast({ variant: 'success', title: 'Customer saved', message: `${saved.partyCode} · ${saved.nameEn}` });
       setEditing(false);
       reload();
@@ -172,14 +178,18 @@ export default function CustomerDetailPage() {
             {party.roles.map(r => <RoleBadge key={r} role={r} />)}
           </div>
         </div>
-        {!editing && canEdit && (
+        {!editing && (canEdit || canDelete) && (
           <div className="gecko-row gecko-gap-2">
-            <button className="gecko-btn gecko-btn-outline" onClick={() => startEdit()} disabled={deleting}>
-              <Icon name="edit" size={16} /> Edit
-            </button>
-            <button className="gecko-btn gecko-btn-outline gecko-btn-danger-text" onClick={() => setConfirmDelete(true)} disabled={deleting}>
-              <Icon name="trash" size={16} /> {deleting ? 'Deleting…' : 'Delete'}
-            </button>
+            {canEdit && (
+              <button className="gecko-btn gecko-btn-outline" onClick={() => startEdit()} disabled={deleting}>
+                <Icon name="edit" size={16} /> Edit
+              </button>
+            )}
+            {canDelete && (
+              <button className="gecko-btn gecko-btn-outline gecko-btn-danger-text" onClick={() => setConfirmDelete(true)} disabled={deleting}>
+                <Icon name="trash" size={16} /> {deleting ? 'Deleting…' : 'Delete'}
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -227,13 +237,18 @@ export default function CustomerDetailPage() {
             />
           )}
           <div className="gecko-card" style={{ padding: 24 }}>
-            <PartyForm value={form} original={formFromParty(party)} onChange={setForm} showErrors={submitted} apiError={saveError} mode="edit" />
+            <fieldset className="gecko-readonly-fieldset" disabled={!canSave}>
+              <PartyForm value={form} original={formFromParty(party)} onChange={setForm} showErrors={submitted} apiError={saveError} mode="edit" canCredit={canCredit} />
+            </fieldset>
           </div>
           <div className="gecko-row" style={{ gap: 8, justifyContent: 'flex-end' }}>
-            <button className="gecko-btn gecko-btn-outline" onClick={() => setEditing(false)} disabled={saving}>Cancel</button>
-            <button className="gecko-btn gecko-btn-primary" onClick={save} disabled={saving}>
-              <Icon name="save" size={16} /> {saving ? 'Saving…' : 'Save changes'}
-            </button>
+            {!canSave && <span className="gecko-cell-meta">{READ_ONLY_NOTE}</span>}
+            <button className="gecko-btn gecko-btn-outline" onClick={() => setEditing(false)} disabled={saving}>{canSave ? 'Cancel' : 'Close'}</button>
+            {canSave && (
+              <button className="gecko-btn gecko-btn-primary" onClick={save} disabled={saving}>
+                <Icon name="save" size={16} /> {saving ? 'Saving…' : 'Save changes'}
+              </button>
+            )}
           </div>
         </>
       ) : (
@@ -276,7 +291,7 @@ export default function CustomerDetailPage() {
             </div>
           )}
 
-          <ContactsSection partyCode={party.partyCode} contacts={party.contacts} canEdit={canEdit} onChanged={reload} />
+          <ContactsSection partyCode={party.partyCode} contacts={party.contacts} canEdit={canContact} onChanged={reload} />
 
           <div className="gecko-table-card">
             <div style={{ padding: '14px 16px', fontWeight: 700 }}>Other codes (aliases)</div>

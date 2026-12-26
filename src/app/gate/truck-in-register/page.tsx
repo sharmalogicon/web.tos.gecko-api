@@ -9,11 +9,11 @@ import { useToast } from '@/components/ui/Toast';
 import { useFacility } from '@/lib/api/facility';
 import { GATE_API, dayRange } from '@/lib/api/gate-eir';
 import type { CancelTruckInResult, VisitPickup } from '@/lib/api/gate-trips';
-import { TOS_PERMISSIONS, formatContainerNo, formatDateTime } from '@/lib/api/tos';
+import { formatContainerNo, formatDateTime } from '@/lib/api/tos';
 import { useApi, type Paged } from '@/lib/api/use-api';
 import { useServerList } from '@/lib/api/use-server-list';
-import { WINDOW_PERMISSIONS } from '@/lib/api/window';
 import { useSession } from '@/lib/auth/session';
+import { RIGHTS } from '@/lib/auth/rights';
 import { BookingLink } from './_components/BookingLink';
 import { CancelTruckInModal } from './_components/CancelTruckInModal';
 import { TruckInActions, type TruckInRights } from './_components/TruckInActions';
@@ -51,13 +51,16 @@ export default function TruckInRegisterPage() {
     ? `${GATE_API}/visits?${new URLSearchParams({ branchId, pickup: 'WAITING', page: '1', pageSize: '1' })}` : null);
   const { reload: reloadCount } = waitingCount;
 
+  /** One right per button (owner 2026-12-26). */
   const rights: TruckInRights = {
-    mayPrintReceipts: !!branchId && canAt(WINDOW_PERMISSIONS.collect, branchId),
-    mayDelete: !!branchId && canAt(TOS_PERMISSIONS.gateOverride, branchId),
+    mayReadReceipts: !!branchId && canAt(RIGHTS.cash.collect, branchId),
+    mayPrintReceipts: !!branchId && canAt(RIGHTS.receipt.print, branchId),
+    mayPrintTruckIn: !!branchId && canAt(RIGHTS.gate.print, branchId),
+    mayDelete: !!branchId && canAt(RIGHTS.gate.truckinDelete, branchId),
   };
 
-  /** The right the Gate Out page itself asks for, at this depot. */
-  const mayGateOut = !!branchId && canAt(TOS_PERMISSIONS.gateCreate, branchId);
+  /** The right Gate Out's release asks for, at this depot. */
+  const mayGateOut = !!branchId && canAt(RIGHTS.gate.outCreate, branchId);
 
   // The waiting clock, and the waiting list itself, move on their own.
   const [now, setNow] = useState(() => Date.now());
@@ -212,7 +215,7 @@ export default function TruckInRegisterPage() {
                       ))}
                     </td>
                     <td>
-                      {ps.map(p => <div key={p.visitPickupId} className="gecko-truckin-line"><Payment pickup={p} linkReceipts={rights.mayPrintReceipts} /></div>)}
+                      {ps.map(p => <div key={p.visitPickupId} className="gecko-truckin-line"><Payment pickup={p} linkReceipts={rights.mayReadReceipts} /></div>)}
                     </td>
                     <td className="gecko-truckin-nowrap">{formatDateTime(inAt(v))}</td>
                     <td className="gecko-truckin-nowrap">
@@ -256,7 +259,7 @@ export default function TruckInRegisterPage() {
           onClose={() => setOpenId(null)} onDelete={() => setDeleting(open)} />
       )}
       {deleting && (
-        <CancelTruckInModal visit={deleting} mayReadReceipts={rights.mayPrintReceipts}
+        <CancelTruckInModal visit={deleting} mayReadReceipts={rights.mayReadReceipts}
           onClose={() => setDeleting(null)} onCancelled={cancelled} />
       )}
     </div>
@@ -319,7 +322,7 @@ function TruckInDrawer({ visit, rights, mayGateOut, now, onClose, onDelete }: {
                       <div className="gecko-cell-meta">{p.equipmentTypeCode ?? ''}</div>
                     </td>
                     <td><BookingLink orderNo={p.orderNo} /></td>
-                    <td><Payment pickup={p} linkReceipts={rights.mayPrintReceipts} /></td>
+                    <td><Payment pickup={p} linkReceipts={rights.mayReadReceipts} /></td>
                     <td>
                       <span className="gecko-cell-meta">{p.status.toLowerCase()}</span>
                       {p.cancelReason && <div className="gecko-cell-meta">{p.cancelReason}</div>}

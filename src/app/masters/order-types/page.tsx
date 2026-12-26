@@ -7,6 +7,7 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/Toast';
 import { useApi, useApiList } from '@/lib/api/use-api';
 import { useSession } from '@/lib/auth/session';
+import { READ_ONLY_NOTE, RIGHTS } from '@/lib/auth/rights';
 import { ApiError } from '@/lib/api/problem';
 import { useCommercialVocabulary } from '@/lib/api/charge-codes';
 import {
@@ -44,7 +45,8 @@ import { ErrorBanner } from '@/components/ui/ErrorBanner';
  * which messages go out is the EDI profile's business, not the order type's —
  * and the click-to-toggle charge checkboxes, which changed nothing anywhere.
  *
- * Editing (mdm.commercial.manage, tenant-wide): the header, the steps and the
+ * Editing (one right per button — header mdm.order_type.edit, steps and rules
+ * .rules, charges .charges, every store also .save): the header, the steps and the
  * charges are edited one section at a time, each sent with the order type's
  * rowVersion (steps and charges are whole-set replaces). A 409 means someone
  * else saved first — reload, never overwrite. Deactivate is the normal way out;
@@ -224,9 +226,15 @@ export default function OrderTypeMasterPage() {
   const [includeInactive, setIncludeInactive] = useState(false);
   const [selectedCode, setSelectedCode] = useState<string | null>(null);
   const [selectedSeq, setSelectedSeq] = useState<number | null>(null);
-  const { user } = useSession();
+  const { can } = useSession();
   const { toast } = useToast();
-  const canManage = user?.permissions.includes('mdm.commercial.manage') ?? false;
+  // One right per button (mdm.order_type.*).
+  const canCreate = can(RIGHTS.orderType.create) && can(RIGHTS.orderType.save) && can(RIGHTS.orderType.rules);
+  const canEditHeader = can(RIGHTS.orderType.edit);
+  const canSave = can(RIGHTS.orderType.save);
+  const canDelete = can(RIGHTS.orderType.delete);
+  const canRules = can(RIGHTS.orderType.rules);
+  const canCharges = can(RIGHTS.orderType.charges) && canSave;
 
   const listPath = useMemo(() => {
     const params = new URLSearchParams({ pageSize: String(MAX_PAGE) });
@@ -288,7 +296,7 @@ export default function OrderTypeMasterPage() {
    * The API answers 404 to each of those writes, so a button that survived
    * would do nothing but produce a puzzling failure.
    */
-  const canEdit = canManage && mode === 'view' && !!vocabulary && !!commercial && !ot?.isDeleted;
+  const canEdit = mode === 'view' && !!vocabulary && !!commercial && !ot?.isDeleted;
 
   const begin = (next: 'header' | 'steps' | 'rules') => {
     if (!current) return;
@@ -426,7 +434,7 @@ export default function OrderTypeMasterPage() {
           <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={reload}>
             <Icon name="refreshCcw" size={15} /> Refresh
           </button>
-          {canManage && isPathAvailable('/masters/order-types/new') && (
+          {canCreate && isPathAvailable('/masters/order-types/new') && (
             <Link href="/masters/order-types/new" className="gecko-btn gecko-btn-primary gecko-btn-sm"><Icon name="plus" size={15} /> New Order Type</Link>
           )}
         </div>
@@ -557,15 +565,22 @@ export default function OrderTypeMasterPage() {
                       : <span className={`gecko-status-dot gecko-status-dot-${ot.isActive ? 'active' : 'neutral'}`}>{ot.isActive ? 'Active' : 'Inactive'}</span>}
                     {canEdit && (
                       <>
-                        <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={() => begin('header')} disabled={busy}>
-                          <Icon name="edit" size={14} /> Edit
-                        </button>
-                        <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={toggleActive} disabled={busy}>
-                          <Icon name={ot.isActive ? 'eyeOff' : 'check'} size={14} /> {ot.isActive ? 'Deactivate' : 'Reactivate'}
-                        </button>
-                        <button className="gecko-btn gecko-btn-ghost gecko-btn-sm" onClick={() => setConfirmDelete(true)} disabled={busy}>
-                          <Icon name="trash" size={14} /> Delete
-                        </button>
+                        {canEditHeader && (
+                          <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={() => begin('header')} disabled={busy}>
+                            <Icon name="edit" size={14} /> Edit
+                          </button>
+                        )}
+                        {/* Deactivating is an edit that saves at once: .edit and .save. */}
+                        {canEditHeader && canSave && (
+                          <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={toggleActive} disabled={busy}>
+                            <Icon name={ot.isActive ? 'eyeOff' : 'check'} size={14} /> {ot.isActive ? 'Deactivate' : 'Reactivate'}
+                          </button>
+                        )}
+                        {canDelete && (
+                          <button className="gecko-btn gecko-btn-ghost gecko-btn-sm" onClick={() => setConfirmDelete(true)} disabled={busy}>
+                            <Icon name="trash" size={14} /> Delete
+                          </button>
+                        )}
                       </>
                     )}
                   </div>
@@ -585,12 +600,17 @@ export default function OrderTypeMasterPage() {
                 )}
                 {mode === 'header' && form && vocabulary ? (
                   <div className="gecko-stack gecko-stack-md gecko-mt-4">
-                    <OrderTypeForm value={form} onChange={setForm} vocabulary={vocabulary} localErrors={headerErrors} apiError={actionError} mode="edit" />
+                    <fieldset className="gecko-readonly-fieldset" disabled={!canSave}>
+                      <OrderTypeForm value={form} onChange={setForm} vocabulary={vocabulary} localErrors={headerErrors} apiError={actionError} mode="edit" />
+                    </fieldset>
                     <div className="gecko-row gecko-row-right">
-                      <button className="gecko-btn gecko-btn-outline" onClick={cancel} disabled={busy}>Cancel</button>
-                      <button className="gecko-btn gecko-btn-primary" onClick={saveHeader} disabled={busy}>
-                        <Icon name="save" size={16} /> {busy ? 'Saving…' : 'Save changes'}
-                      </button>
+                      {!canSave && <span className="gecko-cell-meta">{READ_ONLY_NOTE}</span>}
+                      <button className="gecko-btn gecko-btn-outline" onClick={cancel} disabled={busy}>{canSave ? 'Cancel' : 'Close'}</button>
+                      {canSave && (
+                        <button className="gecko-btn gecko-btn-primary" onClick={saveHeader} disabled={busy}>
+                          <Icon name="save" size={16} /> {busy ? 'Saving…' : 'Save changes'}
+                        </button>
+                      )}
                     </div>
                   </div>
                 ) : (
@@ -642,7 +662,9 @@ export default function OrderTypeMasterPage() {
                   {savedRules.isWalkIn && walkIn.chip && (
                     <span className="gecko-badge gecko-badge-info">Walk-in · {walkIn.chip}</span>
                   )}
-                  {canEdit && (
+                  {/* The order-type-wide rules are stored by PUT /order-types/{code}: .rules to open, and the
+                      API's .edit for that call; Save inside needs .save. */}
+                  {canEdit && canRules && canEditHeader && (
                     <button className="gecko-btn gecko-btn-outline gecko-btn-sm gecko-ml-auto"
                       onClick={() => begin('rules')} disabled={busy}>
                       <Icon name="edit" size={14} /> Edit rules
@@ -652,15 +674,20 @@ export default function OrderTypeMasterPage() {
                 <div className="gecko-ot-rules-body">
                   {mode === 'rules' && ruleForm ? (
                     <div className="gecko-stack gecko-stack-md">
-                      <RulesEditor value={ruleForm} onChange={setRuleForm} steps={steps} vocabulary={vocabulary ?? null}
-                        localErrors={ruleFormErrors} apiError={actionError} />
+                      <fieldset className="gecko-readonly-fieldset" disabled={!canSave}>
+                        <RulesEditor value={ruleForm} onChange={setRuleForm} steps={steps} vocabulary={vocabulary ?? null}
+                          localErrors={ruleFormErrors} apiError={actionError} />
+                      </fieldset>
                       <div className="gecko-row gecko-row-right">
-                        <button className="gecko-btn gecko-btn-outline" onClick={cancel} disabled={busy}>Cancel</button>
+                        {!canSave && <span className="gecko-cell-meta">{READ_ONLY_NOTE}</span>}
+                        <button className="gecko-btn gecko-btn-outline" onClick={cancel} disabled={busy}>{canSave ? 'Cancel' : 'Close'}</button>
                         <SaveRefusal error={actionError} what="rules" />
-                        <button className="gecko-btn gecko-btn-primary" onClick={saveRulesPanel}
-                          disabled={busy || !rulesDiffer(ruleForm, savedRules)}>
-                          <Icon name="save" size={16} /> {busy ? 'Saving…' : 'Save rules'}
-                        </button>
+                        {canSave && (
+                          <button className="gecko-btn gecko-btn-primary" onClick={saveRulesPanel}
+                            disabled={busy || !rulesDiffer(ruleForm, savedRules)}>
+                            <Icon name="save" size={16} /> {busy ? 'Saving…' : 'Save rules'}
+                          </button>
+                        )}
                       </div>
                     </div>
                   ) : (
@@ -681,7 +708,7 @@ export default function OrderTypeMasterPage() {
                       <Icon name="x" size={13} /> Clear selection
                     </button>
                   )}
-                  {canEdit && (
+                  {canEdit && canRules && (
                     <button className="gecko-btn gecko-btn-outline gecko-btn-sm gecko-ml-auto" onClick={() => begin('steps')} disabled={busy}>
                       <Icon name="edit" size={14} /> Edit steps &amp; gate rules
                     </button>
@@ -690,7 +717,9 @@ export default function OrderTypeMasterPage() {
                 <div style={{ padding: '24px 24px 20px', overflowX: 'auto' }}>
                   {mode === 'steps' && vocabulary ? (
                     <div className="gecko-stack gecko-stack-md">
-                      <StepsEditor rows={stepRows} onChange={setStepRows} vocabulary={vocabulary} localErrors={stepRowErrors} apiError={actionError} requiresVesselSchedule={ot?.requiresVesselSchedule ?? true} />
+                      <fieldset className="gecko-readonly-fieldset" disabled={!canSave}>
+                        <StepsEditor rows={stepRows} onChange={setStepRows} vocabulary={vocabulary} localErrors={stepRowErrors} apiError={actionError} requiresVesselSchedule={ot?.requiresVesselSchedule ?? true} />
+                      </fieldset>
                       {/* THE REFUSAL, BESIDE THE BUTTON THAT CAUSED IT.
                           The page-level banner sits above the Rules card, two
                           screens up from here: a clerk who pressed Save steps
@@ -698,10 +727,13 @@ export default function OrderTypeMasterPage() {
                           and pressed it again. */}
                       <SaveRefusal error={actionError} what="steps" />
                       <div className="gecko-row gecko-row-right">
-                        <button className="gecko-btn gecko-btn-outline" onClick={cancel} disabled={busy}>Cancel</button>
-                        <button className="gecko-btn gecko-btn-primary" onClick={saveSteps} disabled={busy}>
-                          <Icon name="save" size={16} /> {busy ? 'Saving…' : 'Save steps'}
-                        </button>
+                        {!canSave && <span className="gecko-cell-meta">{READ_ONLY_NOTE}</span>}
+                        <button className="gecko-btn gecko-btn-outline" onClick={cancel} disabled={busy}>{canSave ? 'Cancel' : 'Close'}</button>
+                        {canSave && (
+                          <button className="gecko-btn gecko-btn-primary" onClick={saveSteps} disabled={busy}>
+                            <Icon name="save" size={16} /> {busy ? 'Saving…' : 'Save steps'}
+                          </button>
+                        )}
                       </div>
                     </div>
                   ) : steps.length === 0 ? (
@@ -746,7 +778,7 @@ export default function OrderTypeMasterPage() {
                   </span>
                 </div>
                 <div className="gecko-card-padded">
-                  {charges.length === 0 && !canManage ? (
+                  {charges.length === 0 && !canCharges ? (
                     <EmptyState
                       icon="invoice"
                       title="No charges configured"
@@ -759,7 +791,7 @@ export default function OrderTypeMasterPage() {
                       commercial={commercial}
                       stepCodes={savedStepCodes}
                       selectedStep={selectedStep}
-                      canManage={canManage && mode === 'view'}
+                      canManage={canCharges && mode === 'view'}
                       busy={busy}
                       errors={chargeErrors}
                       onChange={saveCharges}

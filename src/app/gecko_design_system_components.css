@@ -13713,3 +13713,58 @@ th.gecko-cell-tight {
 /* Busy card: the × that always gives the clerk a way out of a stuck wait. */
 .gecko-busy-card { position: relative; }
 .gecko-busy-close { position: absolute; top: 6px; right: 6px; }
+
+/* ── Master data, configuration, users & roles — one right per button (owner 2026-12-26).
+   Read-only forms: a <fieldset disabled> with the browser's frame taken off.
+   Roles screen: one block per page (section) inside each module, the page's
+   View · New · Edit · Save · Delete as a grid, its other rights as named ticks,
+   and the non-blocking warnings under it. ── */
+.gecko-readonly-fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.gecko-rights-block {
+  padding: 8px 2px 10px;
+  border-bottom: 1px dashed var(--gecko-border);
+}
+.gecko-rights-block:last-child { border-bottom: 0; padding-bottom: 2px; }
+.gecko-rights-block-title {
+  font-size: var(--gecko-table-meta);
+  font-weight: 700;
+  color: var(--gecko-text-primary);
+  margin-bottom: 6px;
+}
+.gecko-rights-grid { border-collapse: collapse; margin-bottom: 6px; }
+.gecko-rights-grid th,
+.gecko-rights-grid td { padding: 3px 10px; text-align: center; }
+.gecko-rights-grid thead th {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--gecko-text-secondary);
+}
+.gecko-rights-grid-stem { text-align: left; font-size: 11px; font-weight: 500; color: var(--gecko-text-secondary); padding-left: 0; }
+.gecko-rights-cell input { accent-color: var(--gecko-primary-600); width: 15px; height: 15px; cursor: pointer; }
+.gecko-rights-cell input:disabled { cursor: default; }
+.gecko-rights-cell-none { color: var(--gecko-text-secondary); opacity: 0.5; }
+/* A grid tick not saved yet: green ring when added, red when taken away. */
+.gecko-rights-cell-added { box-shadow: inset 0 0 0 2px var(--gecko-success-600); border-radius: var(--gecko-radius-sm); }
+.gecko-rights-cell-removed { box-shadow: inset 0 0 0 2px var(--gecko-error-600); border-radius: var(--gecko-radius-sm); }
+.gecko-rights-warn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 4px 8px;
+  border-radius: var(--gecko-radius-sm);
+  background: var(--gecko-warning-50);
+  color: var(--gecko-warning-700);
+  font-size: var(--gecko-table-meta);
+}
+.gecko-rights-warn-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--gecko-warning-700);
+  font-size: var(--gecko-table-meta);
+  font-weight: 600;
+}
+.gecko-rights-legacy-note { display: flex; align-items: center; gap: 6px; padding: 6px 2px 2px; }

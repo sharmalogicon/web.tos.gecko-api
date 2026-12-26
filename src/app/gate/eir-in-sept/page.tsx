@@ -10,9 +10,10 @@ import { apiGet, apiSend } from '@/lib/api/client';
 import { ApiError } from '@/lib/api/problem';
 import { useApiList } from '@/lib/api/use-api';
 import { useSession } from '@/lib/auth/session';
+import { RIGHTS } from '@/lib/auth/rights';
 import { useFacility } from '@/lib/api/facility';
 import {
-  SEAL_TYPES, TOS_PERMISSIONS, formatContainerNo, numberOrNull, preflightPath, requiredGateFields, textOrNull,
+  SEAL_TYPES, formatContainerNo, numberOrNull, preflightPath, requiredGateFields, textOrNull,
   type GateFinding, type GatePreflight, type GateTransaction, type GateTransactionRequest,
 } from '@/lib/api/tos';
 import { useSetting, useTruckCategories } from '@/lib/api/lookups';
@@ -64,12 +65,12 @@ function normalise(value: string): string {
 }
 
 export default function GateInPage() {
-  const { can, permissionsReady } = useSession();
+  const { canAt, permissionsReady } = useSession();
   const { branch } = useFacility();
   const toast = useToast();
   const branchId = branch?.branchId ?? null;
 
-  const mayRecord = can(TOS_PERMISSIONS.gateCreate);
+  const mayRecord = canAt(RIGHTS.gate.create, branchId);
 
   // ── the box ───────────────────────────────────────────────────────────────
   const [containerNo, setContainerNo] = useState('');

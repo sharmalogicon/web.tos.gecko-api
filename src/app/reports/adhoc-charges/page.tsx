@@ -17,6 +17,8 @@ import { useApi, useApiList } from '@/lib/api/use-api';
 import { saveBlob } from '@/lib/api/client';
 import { amount, CHARGE_STATUS, type ChargeStatus } from '@/lib/api/charges';
 import { useSession } from '@/lib/auth/session';
+import { RIGHTS } from '@/lib/auth/rights';
+import { AccessPending } from '@/components/ui/AccessPending';
 import { formatContainerNo, formatDateTime } from '@/lib/api/tos';
 import { presetRange, toCsv } from '@/lib/api/reports';
 import {
@@ -28,7 +30,7 @@ const CURRENCY = 'THB';
 const TERM: Record<string, string> = { CASH: 'Cash', CREDIT: 'Credit' };
 
 export default function AdhocChargesReportPage() {
-  const { branchesFor } = useSession();
+  const { branchesFor, can, canAt, permissionsReady } = useSession();
   const [picked, setPicked] = useState('');
   const [range, setRange] = useState(() => presetRange('thisMonth'));
 
@@ -38,7 +40,12 @@ export default function AdhocChargesReportPage() {
   const branchId = picked || depots[0]?.branchId || '';
   const depot = depots.find(d => d.branchId === branchId);
 
-  const report = useApi<AdhocChargeReport>(branchId ? adhocChargesPath(branchId, range.from, range.to) : null);
+  // One right per button (src/lib/auth/rights.ts). Both are screen only: the
+  // API reads the report on revenue.charge.view.
+  const mayView = can(RIGHTS.adhoc.view);
+  const mayExport = canAt(RIGHTS.adhoc.export, branchId);
+
+  const report = useApi<AdhocChargeReport>(branchId && mayView ? adhocChargesPath(branchId, range.from, range.to) : null);
   const r = report.data;
   const rows = r?.rows ?? [];
   const m = (v: number) => amount(v, CURRENCY);
@@ -55,6 +62,13 @@ export default function AdhocChargesReportPage() {
       `adhoc-charges-${depot?.branchCode ?? 'depot'}-${range.from}-${range.to}.csv`);
   };
 
+  if (!mayView && !permissionsReady) return <AccessPending />;
+  if (!mayView) {
+    return <div className="gecko-card gecko-card-padded gecko-dash-placeholder">
+      You do not have permission to view the ad-hoc charges report.
+    </div>;
+  }
+
   return (
     <div className="gecko-container gecko-stack gecko-stack-xl gecko-report-page">
       <div className="gecko-page-actions">
@@ -68,9 +82,11 @@ export default function AdhocChargesReportPage() {
           </p>
         </div>
         <div className="gecko-toolbar">
-          <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={exportRows} disabled={rows.length === 0}>
-            <Icon name="download" size={14} /> Export to Excel
-          </button>
+          {mayExport && (
+            <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={exportRows} disabled={rows.length === 0}>
+              <Icon name="download" size={14} /> Export to Excel
+            </button>
+          )}
           <button className="gecko-btn gecko-btn-outline gecko-btn-sm" onClick={() => report.reload()}>
             <Icon name="refreshCcw" size={14} /> Refresh
           </button>

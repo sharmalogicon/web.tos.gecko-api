@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Icon } from '@/components/ui/Icon';
 import { useToast } from '@/components/ui/Toast';
 import { useSession } from '@/lib/auth/session';
+import { RIGHTS } from '@/lib/auth/rights';
 import { AccessPending } from '@/components/ui/AccessPending';
 import { ApiError } from '@/lib/api/problem';
 import { createChargeCode, replaceVariants, useCommercialVocabulary } from '@/lib/api/charge-codes';
@@ -27,8 +28,9 @@ const PAGE: React.CSSProperties = { maxWidth: 'var(--gecko-container-max)', marg
 export default function NewChargeCodePage() {
   const router = useRouter();
   const { toast } = useToast();
-  const { user, permissionsReady } = useSession();
-  const canManage = user?.permissions.includes('mdm.commercial.manage') ?? false;
+  const { can, permissionsReady } = useSession();
+  // New = .create AND .save (one right per button).
+  const canManage = can(RIGHTS.chargeCode.create) && can(RIGHTS.chargeCode.save);
   const { data: vocabulary, error: vocabularyError } = useCommercialVocabulary();
 
   const [form, setForm] = useState<ChargeFormValue>(EMPTY_CHARGE);
@@ -84,7 +86,7 @@ export default function NewChargeCodePage() {
       <div className="gecko-stack gecko-stack-xl" style={PAGE}>
         {header}
         <div role="alert" className="gecko-alert gecko-alert-warning">
-          Creating charge codes needs the mdm.commercial.manage permission (Tenant owner or Accounts).
+          Creating charge codes needs the rights to create and save charge codes (mdm.charge_code.create and .save).
         </div>
       </div>
     );

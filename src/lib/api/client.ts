@@ -159,8 +159,20 @@ async function authorised(path: string, init: RequestInit, binary: boolean): Pro
     if (renewed) response = await reach(path, init, renewed.token, binary);
   }
 
+  if (response.status === 403 && (init.method ?? 'GET').toUpperCase() !== 'GET') signalForbidden();
   if (!response.ok) throw await toApiError(response);
   return response;
+}
+
+/**
+ * A BUTTON WAS REFUSED (403). Rights are one per button since 2026-12-26 and a
+ * role can change while a clerk works, so the session is read again — once,
+ * by SessionProvider, which listens for this. The action itself is never
+ * retried and the screen keeps what was typed; it shows the API's title.
+ */
+export const FORBIDDEN_EVENT = 'gecko:forbidden';
+function signalForbidden(): void {
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(FORBIDDEN_EVENT));
 }
 
 export const apiGet = <T>(path: string) => api<T>(path);

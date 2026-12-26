@@ -1,15 +1,15 @@
 "use client";
 import React, { useState } from 'react';
 import { useApi } from '@/lib/api/use-api';
-import { useSession } from '@/lib/auth/session';
+import { RIGHTS } from '@/lib/auth/rights';
 import { deleteById, saveById } from '@/lib/api/logistics';
-import { EditableTable, type Column } from './EditableTable';
+import { EditableTable, useTableRights, type Column } from './EditableTable';
 
 /**
  * The gate survey's vocabulary (Tier 3): damage codes, repair codes, damage
  * locations, components — CEDEX, IICL or the tenant's own (LOCAL). A code is
  * unique within its standard, so rows are addressed by id. Read
- * mdm.equipment.view, change mdm.equipment.manage.
+ * mdm.equipment_code.view; each button its own mdm.equipment_code.* right.
  */
 interface SurveyRow {
   id?: string;
@@ -27,7 +27,7 @@ const opts = (values: string[]) => values.map(v => ({ value: v, label: v }));
 function SurveyTab<T extends SurveyRow>({ path, noun, note, extra, blankExtra }: {
   path: string; noun: string; note: string; extra: Column<T>[]; blankExtra: Omit<T, keyof SurveyRow>;
 }) {
-  const { can } = useSession();
+  const rights = useTableRights(RIGHTS.equipmentCode);
   const [includeInactive, setIncludeInactive] = useState(false);
   const { data, error, loading, reload } = useApi<T[]>(`${path}?includeInactive=${includeInactive}`);
   const columns: Column<T>[] = [
@@ -46,7 +46,7 @@ function SurveyTab<T extends SurveyRow>({ path, noun, note, extra, blankExtra }:
       error={error}
       rowKey={r => r.id ?? `${r.codeStandard}:${r.code}`}
       blank={() => ({ code: '', descriptionEn: '', descriptionLocal: null, codeStandard: 'LOCAL', isActive: true, ...blankExtra } as T)}
-      canManage={can('mdm.equipment.manage')}
+      rights={rights}
       noun={noun}
       note={note}
       searchText={r => `${r.codeStandard} ${r.code} ${r.descriptionEn} ${r.descriptionLocal ?? ''}`}

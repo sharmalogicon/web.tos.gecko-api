@@ -13,12 +13,18 @@ type Printing = 'truck-in' | `receipt:${string}` | `coupon:${string}` | null;
  * The truck card's reprints: its truck-in form, and its receipt and coupon slip
  * when a box on it was paid in cash. They only print; the gate out is untouched.
  */
-export function GateOutReprints({ truckVisitId, visitNo, receipts, resolving, onRefresh }: {
+export function GateOutReprints({
+  truckVisitId, visitNo, receipts, resolving, onRefresh, mayPrintTruckIn, mayPrintReceipts,
+}: {
   truckVisitId: string;
   visitNo: string;
   receipts: TruckReceipt[];
   resolving: boolean;
   onRefresh: () => void;
+  /** tos.gate.print: the truck-in form. */
+  mayPrintTruckIn: boolean;
+  /** revenue.receipt.print: the receipt and coupon slip. */
+  mayPrintReceipts: boolean;
 }) {
   const toast = useToast();
   const [printing, setPrinting] = useState<Printing>(null);
@@ -51,11 +57,14 @@ export function GateOutReprints({ truckVisitId, visitNo, receipts, resolving, on
 
   return (
     <div className="gecko-row gecko-gap-2 gecko-gateout-reprints">
-      <button type="button" className="gecko-btn gecko-btn-outline gecko-btn-sm" disabled={busy} onClick={truckIn}>
-        {spin(printing === 'truck-in', 'printer')} Truck-in form
-      </button>
+      {mayPrintTruckIn && (
+        <button type="button" className="gecko-btn gecko-btn-outline gecko-btn-sm" disabled={busy} onClick={truckIn}>
+          {spin(printing === 'truck-in', 'printer')} Truck-in form
+        </button>
+      )}
 
-      {resolving ? (
+      {/* Receipts print on their own right; without it none of this shows. */}
+      {!mayPrintReceipts ? null : resolving ? (
         <button type="button" className="gecko-btn gecko-btn-outline gecko-btn-sm" disabled aria-busy>
           <span className="gecko-spinner gecko-spinner-sm" aria-hidden /> Receipt
         </button>
@@ -110,10 +119,10 @@ export function GateOutReprints({ truckVisitId, visitNo, receipts, resolving, on
         </div>
       ) : null}
 
-      <button type="button" className="gecko-btn gecko-btn-ghost gecko-btn-sm gecko-btn-icon" disabled={resolving || busy}
+      {mayPrintReceipts && <button type="button" className="gecko-btn gecko-btn-ghost gecko-btn-sm gecko-btn-icon" disabled={resolving || busy}
         title="Look for the truck's receipts again" aria-label="Refresh receipts" onClick={onRefresh}>
         <Icon name="refresh" size={13} />
-      </button>
+      </button>}
     </div>
   );
 }

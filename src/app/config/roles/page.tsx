@@ -41,7 +41,7 @@ export default function RolesPage() {
           </div>
         </div>
         <EmptyState icon="lock" title="This is not yours to open"
-          description="Editing roles needs the “Create and assign roles” right. Ask a tenant administrator for it." />
+          description="Opening roles needs the “Roles & Rights: View” right. Ask a tenant administrator for it." />
       </div>
     );
   }
@@ -49,6 +49,7 @@ export default function RolesPage() {
 }
 
 function Roles() {
+  const { role: can } = useAdminRights();
   const { roles, loading, reload } = useRoles();
   const [creating, setCreating] = useState(false);
   const system = roles.filter(r => r.isSystem).length;
@@ -66,9 +67,12 @@ function Roles() {
           <Link href="/config/users" className="gecko-btn gecko-btn-outline gecko-btn-sm">
             <Icon name="users" size={14} /> Users
           </Link>
-          <button className="gecko-btn gecko-btn-primary gecko-btn-sm" onClick={() => setCreating(true)}>
-            <Icon name="plus" size={14} /> New role
-          </button>
+          {/* New role = admin.role.create AND admin.role.save. */}
+          {can.create && can.save && (
+            <button className="gecko-btn gecko-btn-primary gecko-btn-sm" onClick={() => setCreating(true)}>
+              <Icon name="plus" size={14} /> New role
+            </button>
+          )}
         </div>
       </div>
 
